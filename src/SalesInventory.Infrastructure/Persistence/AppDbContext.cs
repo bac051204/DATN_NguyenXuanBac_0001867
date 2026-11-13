@@ -27,7 +27,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<Supplier>(e =>
         {
             e.Property(s => s.Name).HasMaxLength(200).IsRequired();
-            e.Property(s => s.Phone).HasMaxLength(15).IsRequired();
+            // varchar(15): digits only, validated in the service layer.
+            e.Property(s => s.Phone).HasMaxLength(15).IsUnicode(false).IsRequired();
             e.Property(s => s.Email).HasMaxLength(254);
             e.Property(s => s.Address).HasMaxLength(500);
         });
@@ -35,7 +36,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<Customer>(e =>
         {
             e.Property(c => c.FullName).HasMaxLength(100).IsRequired();
-            e.Property(c => c.Phone).HasMaxLength(15).IsRequired();
+            // varchar(15), unique: used to look up customers at checkout (FR-21).
+            e.Property(c => c.Phone).HasMaxLength(15).IsUnicode(false).IsRequired();
+            e.HasIndex(c => c.Phone).IsUnique();
             e.Property(c => c.Email).HasMaxLength(254);
             e.Property(c => c.Address).HasMaxLength(500);
         });
