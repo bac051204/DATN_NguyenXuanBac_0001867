@@ -831,3 +831,8 @@ Code hiện có (entity ở `src/SalesInventory.Domain/Entities`, `AppDbContext`
 | Chưa có | 16 bảng mới: Roles, Users, RefreshTokens, ProductPriceHistories, Suppliers, Customers, PurchaseOrders, PurchaseOrderItems, StockMovements, StockCounts, StockCountItems, AiSettings, AiConversations, AiMessages, AuditLogs, DocumentCounters | Xem mục 2 |
 
 Dữ liệu seed 3 danh mục hiện có được giữ lại.
+
+**Nợ kỹ thuật:**
+- Migration `SeedInitialData` nạp tồn kho ban đầu cho 5 sản phẩm demo (`DEMO-001`…`DEMO-005`) nhưng chưa có dòng `StockMovement` tương ứng. Khi tạo bảng `StockMovements`, migration đó phải sinh dòng "Tồn đầu kỳ" cho từng sản phẩm (mục 4.3).
+- `Suppliers` còn thiếu các cột `TaxCode`, `ContactPerson`, `Status`, `CreatedAt`, `UpdatedAt` so với mục 3.3.
+- `Customers` còn thiếu các cột `DateOfBirth`, `CreatedAt`, `UpdatedAt` so với mục 3.3.
