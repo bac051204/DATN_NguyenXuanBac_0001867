@@ -6,8 +6,11 @@ namespace SalesInventory.Infrastructure.Persistence;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<Category> Categories => Set<Category>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -19,6 +22,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 new Category { Id = 1, Name = "Văn phòng phẩm" },
                 new Category { Id = 2, Name = "Đồ gia dụng" },
                 new Category { Id = 3, Name = "Thực phẩm" });
+        });
+
+        modelBuilder.Entity<Supplier>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(200).IsRequired();
+            e.Property(s => s.Phone).HasMaxLength(15).IsRequired();
+            e.Property(s => s.Email).HasMaxLength(254);
+            e.Property(s => s.Address).HasMaxLength(500);
+        });
+
+        modelBuilder.Entity<Customer>(e =>
+        {
+            e.Property(c => c.FullName).HasMaxLength(100).IsRequired();
+            e.Property(c => c.Phone).HasMaxLength(15).IsRequired();
+            e.Property(c => c.Email).HasMaxLength(254);
+            e.Property(c => c.Address).HasMaxLength(500);
         });
 
         modelBuilder.Entity<Product>(e =>
@@ -46,7 +65,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(o => o.CustomerName).HasMaxLength(200).IsRequired();
             e.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
-            e.HasMany(o => o.Items).WithOne().HasForeignKey(i => i.OrderId);
+            e.HasMany(o => o.Items).WithOne(i => i.Order).HasForeignKey(i => i.OrderId);
+            // Optional FK: null means walk-in customer.
+            e.HasOne(o => o.Customer)
+                .WithMany(c => c.Orders)
+                .HasForeignKey(o => o.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<OrderItem>(e =>
@@ -55,7 +79,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(i => i.ProductName).HasMaxLength(200);
             e.Property(i => i.UnitPrice).HasPrecision(18, 2);
             // Sản phẩm đã có trong đơn hàng thì không được xóa.
-            e.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(i => i.Product).WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
