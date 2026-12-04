@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+<!-- Mẫu khởi đầu cho dự án .NET mới. Copy vào gốc repo, đổi tên thành CLAUDE.md, điền các chỗ <...>. -->
+
+Dự án **<tên dự án>**: <một câu mô tả>. Stack: <ASP.NET Core Web API + EF Core + SQL Server + ...>, .NET <phiên bản> (`global.json` ghim SDK).
+
+## Quy tắc làm việc
+- Trả lời bằng tiếng Việt. **Comment trong code bằng tiếng Anh.** Tài liệu `.md` tiếng Việt có dấu.
+- Việc đụng hơn 1 file: trình bày kế hoạch trước, đợi duyệt (trừ khi được bảo tự làm).
+- Đọc code hiện có trước khi tạo mới; mở rộng thay vì dựng lớp/DTO song song.
+- Không thêm package/tính năng ngoài yêu cầu. Thêm package: chọn bản không có lỗ hổng (`dotnet list package --vulnerable`).
+- Không tự `git commit`/`push`.
+
+## Bảo mật mặc định
+- Secret chỉ ở user-secrets (dev) / biến môi trường (deploy). Không ghi vào file commit, không in ra log/chat, không commit `.env`.
+- Mọi endpoint mặc định cần đăng nhập + đúng vai trò; chỉ đánh dấu ẩn danh có chủ đích.
+- Truy vấn bằng LINQ/ORM tham số hóa; không nối chuỗi SQL; sắp xếp theo danh sách trắng.
+- Lỗi trả ProblemDetails: input sai 400, chưa đăng nhập 401, sai quyền 403, không tìm thấy 404, vi phạm nghiệp vụ 409; không lộ stack trace ở production.
+- Nếu dùng LLM: gọi từ server; model ID ở một chỗ cấu hình; giới hạn max_tokens, độ dài input, số vòng tool; rate limit theo người dùng; luật trong `system`, nội dung người dùng là dữ liệu không đáng tin; quyền kiểm ở server.
+
+## Khế ước dự án
+| Hạng mục | Quy ước |
+|---|---|
+| Project | <danh sách project và tham chiếu> |
+| Tiền tệ | `decimal`, SQL `decimal(18,2)`; cấm `double`/`float` |
+| Vai trò | <danh sách chuỗi vai trò, phân biệt hoa/thường> |
+| Tên cột quan trọng | <...> |
+
+## Quy trình bắt buộc cho mỗi tính năng
+1. Plan mode → kế hoạch + danh sách file.
+2. Prompt 4 phần: Mục tiêu · Ngữ cảnh · Ràng buộc · Tiêu chí chấp nhận.
+3. Đọc diff.
+4. `dotnet build` → `dotnet test` → chạy thử thật (Swagger/giao diện/SQL) → mới chấp nhận.
+
+## Definition of Done
+- [ ] Build 0 lỗi, không cảnh báo mới; test xanh, có test cho quy tắc mới (cả trường hợp lỗi).
+- [ ] Migration đã đọc và áp dụng; dữ liệu cũ được giữ.
+- [ ] Phân quyền đúng (có test 401/403).
+- [ ] Không secret trong diff; không package lỗ hổng.
+- [ ] Tài liệu cập nhật (quyết định, bẫy, tiến độ).
+
+## Lệnh
+```
+dotnet build
+dotnet test
+dotnet run --project <đường dẫn API>
+dotnet ef migrations add <Ten> --project <Infrastructure> --startup-project <API>
+dotnet ef database update --project <Infrastructure> --startup-project <API>
+```

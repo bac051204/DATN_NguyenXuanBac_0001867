@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Đồ án **Hệ thống Quản lý Bán hàng & Kho tích hợp AI**: ASP.NET Core Web API + SQL Server + EF Core (code-first), .NET 8 (`global.json` ghim SDK 8.0.404). Blazor chỉ thêm ở Tuần 7. Brief đầy đủ: `HUONG_DAN_CLAUDE_CODE.md`.
+Đồ án **Hệ thống Quản lý Bán hàng & Kho tích hợp AI**: ASP.NET Core Web API + SQL Server + EF Core (code-first), .NET 8 (`global.json` ghim SDK 8.0.404). Giao diện Blazor `SalesInventory.Web` (từ Tuần 7). Brief đầy đủ: `HUONG_DAN_CLAUDE_CODE.md`.
 
 ## Quy tắc làm việc
 - Trả lời bằng tiếng Việt. **Comment trong code bằng tiếng Anh.** Tài liệu `.md` bằng tiếng Việt có dấu.
@@ -12,7 +12,7 @@
 ## Khế ước dự án (bất khả xâm phạm)
 | Hạng mục | Quy ước |
 |---|---|
-| Project | Đúng 4: `SalesInventory.Domain`, `.Application`, `.Infrastructure`, `.API`. `SalesInventory.Web` chỉ tạo ở Tuần 7. Không có project `Contracts`. |
+| Project | Đúng 4: `SalesInventory.Domain`, `.Application`, `.Infrastructure`, `.API`. Ngoài ra có `SalesInventory.Web` (Blazor, tạo ở Tuần 7) đứng ngoài kiến trúc lõi, chỉ gọi API qua HTTP. Không có project `Contracts`. |
 | Tiền tệ | Luôn `decimal`, SQL `decimal(18,2)`. Giá nhập `PurchasePrice`, giá bán `SalePrice`, giá vốn `AverageCost`. **Cấm** `CostPrice`, `Price`, `double`, `float`. |
 | Role | Đúng 3 chuỗi, phân biệt hoa/thường: `"Admin"`, `"WarehouseManager"`, `"SalesStaff"`. |
 | Ngưỡng tồn thấp | `ReorderLevel` (int, mặc định 0). Cấm `LowStockThreshold`, `MinStockLevel`. |
@@ -35,7 +35,7 @@ API ──► Application ──► Domain ◄── Infrastructure
 | Infrastructure | Application, Domain | `Persistence/AppDbContext`, Fluent API, `Persistence/Migrations`, `DependencyInjection.AddInfrastructure()`. Package `EntityFrameworkCore.SqlServer`. |
 | API | Application, Infrastructure | Controller, `Program.cs`, `appsettings.json`, Swagger. Package `EntityFrameworkCore.Design`. |
 
-Nợ kỹ thuật đã biết (Services/DTO còn ở API, controller trả entity): `docs/solution-structure.md`.
+Cấu trúc và nợ kỹ thuật: `docs/solution-structure.md`. Mọi thay đổi tồn kho **chỉ** đi qua `IStockLedger` (ghi `StockMovement` + cập nhật `StockQuantity` cùng lần lưu); lỗi được `API/Middleware/GlobalExceptionHandlingMiddleware.cs` chuyển thành ProblemDetails.
 
 **Health check:** `GET /api/health` (`HealthController`) trả 200 `{ "status": "ok" }`, không chạm database. Khi thêm xác thực ở Tuần 4, endpoint này **phải giữ `[AllowAnonymous]`** (dùng cho kiểm tra container ở Tuần 10).
 
@@ -49,7 +49,28 @@ dotnet ef migrations add <Ten> --project src\SalesInventory.Infrastructure --sta
 dotnet ef database update     --project src\SalesInventory.Infrastructure --startup-project src\SalesInventory.API
 
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<chuỗi kết nối>" --project src\SalesInventory.API
+dotnet user-secrets set "Jwt:Key" "<chuỗi ngẫu nhiên ≥ 32 ký tự>" --project src\SalesInventory.API
+dotnet user-secrets set "SeedAdmin:Email" "<email admin>" --project src\SalesInventory.API
+dotnet user-secrets set "SeedAdmin:Password" "<mật khẩu ≥8, có hoa/thường/số>" --project src\SalesInventory.API
 ```
+- JWT: `Jwt:Issuer/Audience/ExpiresMinutes` ở `appsettings.json`; `Jwt:Key` chỉ ở user-secrets/biến môi trường `Jwt__Key`. `SeedAdmin:*` tạo tài khoản Admin đầu tiên lúc khởi động (idempotent).
+- Phân quyền: hằng số `SalesInventory.Domain.AppRoles`, policy ở `API/Auth/AuthPolicies.cs` (theo ma trận SRS 3.2); mặc định mọi endpoint cần đăng nhập (FallbackPolicy).
 - Connection string: khóa `ConnectionStrings:DefaultConnection`; `appsettings.json` để rỗng, giá trị thật trong user-secrets (dev) hoặc biến môi trường `ConnectionStrings__DefaultConnection`.
 - Trong cmd dùng **một** dấu `\` (`(localdb)\MSSQLLocalDB`); hai dấu chỉ dùng trong file JSON.
 - Tắt app đang chạy trước khi `dotnet build` (file `.exe` bị khóa).
+
+## Quy trình kiểm chứng
+1. `dotnet build` → 0 lỗi, không cảnh báo mới; `dotnet test` → xanh.
+2. Có migration mới: `dotnet ef database update --project src\SalesInventory.Infrastructure --startup-project src\SalesInventory.API`.
+3. Chạy API: `dotnet run --project src\SalesInventory.API --launch-profile https` → Swagger (chỉ bật ở Development): `https://localhost:7030/swagger` (profile `http`: `http://localhost:5256/swagger`).
+4. Gọi endpoint trong Swagger, so mã trạng thái với khế ước (400/404/409), rồi soi DB bằng SSMS/`sqlcmd -S "<server>" -d SalesInventory -Q "..."`:
+   ```sql
+   SELECT Id, Name, Description FROM Categories ORDER BY Id DESC;
+   SELECT TOP 10 Id, Sku, Name, SalePrice, StockQuantity, CategoryId FROM Products ORDER BY Id DESC;
+   SELECT * FROM __EFMigrationsHistory;
+   ```
+5. Không ghi chuỗi kết nối/secret thật vào file; chỉ dùng placeholder `<server>`, `<chuỗi kết nối>`.
+
+## Triển khai
+- Biến môi trường production (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `SeedAdmin__*`, `Anthropic__ApiKey`, `Database__MigrateOnStartup`, `AllowedHosts`, `ApiBaseUrl` cho Web): bảng đầy đủ ở `docs/deployment.md`.
+- Docker: `cp .env.example .env` rồi `docker compose up --build`. Không commit `.env`.

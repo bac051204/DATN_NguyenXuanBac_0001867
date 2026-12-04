@@ -261,3 +261,80 @@ Kiểm chứng Bài 13 và báo cáo kết quả, chưa sửa gì. Chạy: dotne
 - `__EFMigrationsHistory` để làm gì? (EF nhớ đã áp migration nào.)
 - Vì sao không để mật khẩu trong `appsettings.json`? (Commit lên Git là lộ vĩnh viễn trong lịch sử; dùng user-secrets khi dev, biến môi trường khi deploy.)
 - Vì sao tiền dùng `decimal(18,2)` mà không dùng `double`? (Tránh sai số làm tròn nhị phân.)
+
+---
+
+## 10. Nhật ký làm việc với Claude Code (Bài 14 → hiện tại): skill, công cụ, bài học
+
+Mục này để **lần sau đọc lại là nhớ ngay**: đã dùng skill/công cụ gì, chốt quyết định gì, gặp lỗi gì. Claude Code cập nhật mục này mỗi khi dùng thêm skill hoặc rút ra điều mới.
+
+### 10.1 Skill và công cụ đã dùng
+
+| Skill / công cụ | Dùng khi nào | Ghi chú |
+|---|---|---|
+| `run-lesson` | Chạy một bài học: đọc hiện trạng → làm đúng phạm vi → `dotnet build`/`dotnet test`/migration → báo cáo để người học kiểm chứng | Gọi: "chạy bài XX" hoặc dán prompt bài |
+| `claude-api` | **Bắt buộc đọc trước** khi viết code gọi Claude (Tuần 9): tên model hiện hành, định dạng request/stream, tool use, fallback khi model từ chối | Không đoán model ID từ trí nhớ; tên model chỉ ghi ở `Anthropic:Models` trong `appsettings.json` |
+| Claude in Chrome (`mcp__claude-in-chrome__*`) | Kiểm giao diện Blazor thật: đăng nhập, menu theo vai trò, POS → toast → tồn giảm | Chỉ đăng nhập bằng tài khoản thử tạo trong phiên (localhost); **không** đọc mật khẩu Admin từ user-secrets |
+| Read (đọc PDF) | Xem hóa đơn PDF sinh ra để kiểm tiếng Việt có dấu | Máy không có thư viện vẽ PDF thành ảnh, Read đọc được PDF |
+| `dotnet ef migrations has-pending-model-changes` | Kiểm model và migration còn khớp nhau sau khi sửa entity | Kết quả mong đợi: "No changes have been made…" |
+| `dotnet test --blame-hang-timeout 90s` | Khi test bị treo, tìm đúng test treo | Lần treo ở Bài 43 không lặp lại (môi trường) |
+| draw.io + Claude in Chrome | Vẽ sơ đồ vào file `Usecase.drawio` (Google Drive) | Mỗi sơ đồ một trang: nút **+** thêm trang → *Sắp xếp → Chèn → Mermaid...* → dán Mermaid (chế độ "Biểu đồ" để ra hình sửa được) → *Chèn* → nhấp đúp tên trang để đổi tên. Mermaid gốc nằm ở `docs/BaoCao/Chuong3_ThietKe.md` |
+| Skill `docx` + `docs/BaoCao/tools/thesis2docx.js` | Dựng báo cáo Word chi tiết theo form mẫu đồ án (mẫu HUCE) từ Markdown | Hướng dẫn ở `docs/BaoCao/tools/README.md`; hình là ô chèn kèm tên trang draw.io (không xuất ảnh) |
+| Tải file lên Google Drive bằng Chrome | Đưa báo cáo vào thư mục DATN-UC | Drive bỏ qua sự kiện kéo-thả giả; cách chạy được: chặn `HTMLInputElement.click` để không mở hộp thoại hệ thống, bấm *Mới → Tải tệp lên*, nạp file bằng `file_upload`, rồi trả lại hàm gốc |
+
+### 10.2 Quyết định đã chốt (lệch prompt bài, theo khế ước/SRS)
+
+- Role đúng 3 chuỗi `Admin`/`WarehouseManager`/`SalesStaff` (hằng `Domain/AppRoles`), bỏ `"Kho"`, `"BanHang"`, `"Warehouse"`, `"Sales"` của Bài 22–23.
+- Ma trận quyền theo SRS 3.2: sửa danh mục/sản phẩm chỉ Admin; điều chỉnh tồn thủ công chỉ Admin (FR-41); hủy phiếu nhập đã duyệt / hủy đơn bán chỉ Admin; giá nhập + giá vốn chỉ Admin xem (FR-15) qua `GET /api/products/{id}/pricing`.
+- Mọi thay đổi tồn **chỉ** qua `IStockLedger` (ghi `StockMovement` + `QuantityAfter` cùng lần lưu). Tồn đầu kỳ = `Adjustment` + `OpeningBalance`.
+- Phiếu nhập: tạo = Nháp, chỉ cộng tồn khi `approve`; mã `PN-yyyyMMdd-xxxx`. Đơn bán: mã `HD-yyyyMMdd-xxxx`, `SalesOrder` thay `Order` (Bài 32, dữ liệu cũ được chuyển).
+- Trùng dữ liệu (email, SKU, mã NCC, SĐT) → 409, không phải 400.
+- `ReorderLevel` thay `LowStockThreshold`; không gắn `SupplierId` vào `Product` (theo `docs/database-design.md` 5.2).
+- AutoMapper dùng **15.1.4** (13.0.1 có lỗ hổng DoS đã công bố); có thể đặt `AutoMapper:LicenseKey` trong user-secrets.
+- Anthropic **không có API embeddings** → `IEmbeddingService` mặc định `local` (offline), tùy chọn `voyage`.
+
+### 10.3 Bẫy kỹ thuật đã gặp
+
+| Triệu chứng | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| CHECK tiền lỗi khi chạy test | SQLite lưu `decimal` dạng TEXT, so sánh như chuỗi | CHECK so sánh nhiều cột tiền chỉ thêm khi `Database.IsSqlServer()` |
+| Test sắp theo giá lỗi 500 | SQLite không `ORDER BY`/`SUM` được `decimal` | Báo cáo: tổng hợp trong SQL Server, SQLite cộng trong bộ nhớ; sắp theo giá kiểm trên SQL Server thật |
+| `OrderBy` sau `Select` sang record không dịch được | EF không dịch thuộc tính của DTO | Sắp xếp trước, chiếu (`Select`) sau |
+| Blazor Server: `DelegatingHandler` không thấy token | Handler của `IHttpClientFactory` chạy ở DI scope khác circuit | `CircuitServicesAccessor` (mẫu chính thức của ASP.NET Core) |
+| Token mất khi F5 / prerender lỗi JS interop | `ProtectedSessionStorage` cần kết nối trình duyệt | Tắt prerender: `InteractiveServerRenderMode(prerender: false)` |
+| Trang `Reports.razor` trùng tên namespace thư mục `Reports/` | Razor sinh class cùng tên namespace | Đổi tên trang (`ReportsHome.razor`) |
+| `curl -d` gửi tiếng Việt sai mã (Git Bash trên Windows) | Mã hóa dòng lệnh không phải UTF-8 | Dùng `--data-binary @-` với heredoc, hoặc thử bằng Swagger |
+| `git commit` bị chặn | CLAUDE.md: không tự commit | Người học tự commit theo gợi ý ở cuối mỗi đợt |
+| Chat Blazor mất câu trả lời khi đổi URL giữa luồng | Route khác template (`/assistant` → `/assistant/{id}`) dựng lại component, hủy stream | Dùng một route + query string (`?c=`) và chỉ đổi URL sau khi stream xong |
+| `ChatBox` xóa tin nhắn sau `EventCallback` | Trang cha re-render trước khi điều hướng xong, truyền `null` xuống con | Gán state ở trang cha ngay đầu handler, rồi mới `NavigateTo` |
+| Menu/email không hiện sau F5 | Layout render trước khi `TokenStore` đọc xong session storage | `TokenStore.InitializeAsync` phát `Changed`; `MainLayout`/`NavMenu` lắng nghe |
+| Không có API key Claude để thử thật | Key là của người học | Test bằng `ScriptedLlm` (thay `ILlmClient` trong DI); thiếu key → API trả 503 thân thiện |
+
+### 10.4 Tiến độ chạy bộ prompt Bài 15 → 60 (cập nhật sau mỗi bài)
+
+Khi mở phiên mới và gõ "tiếp": đọc bảng này → chạy `dotnet build` và `dotnet test` → làm tiếp từ dòng đầu tiên chưa đánh dấu ✅.
+
+| Bài | Trạng thái | Ghi chú |
+|---|---|---|
+| 15 | ✅ | Đã commit từ trước |
+| 16–24 | ✅ | Repository/service, CRUD DTO, Swagger, Identity + JWT, phân quyền, `/api/admin/users` |
+| 25–30 | ✅ | Supplier, phiếu nhập, StockMovement, AutoMapper/FluentValidation, middleware ProblemDetails |
+| 31–36 | ✅ | Customer, SalesOrder, trừ tồn trong transaction, ReorderLevel |
+| 37–42 | ✅ | Blazor `SalesInventory.Web` (đã kiểm bằng Chrome) |
+| 43–48 | ✅ | Ảnh sản phẩm, lọc/sắp xếp, dashboard, báo cáo + biểu đồ, PDF/Excel, hiệu năng |
+| 49–52 | ✅ | Thiết kế AI, gọi Claude qua HttpClient, tool use, RAG |
+| 53 | ✅ | SSE + lịch sử + `ChatBox.razor`, trang `/assistant?c={id}` (đã kiểm bằng Chrome) |
+| 54 | ✅ | Rate limit, giới hạn token/độ dài, chống injection; 14 test AI dùng LLM giả (`ScriptedLlm`) |
+| 55 | ✅ | 111 test; `InventoryScenarioTests`; độ phủ Application 95,7% (`tests/coverage.runsettings`) |
+| 56 | ✅ | `docs/security-review.md` (S-01 High đã sửa: phải có role), rate limit login, header, HSTS, CORS, Serilog |
+| 57 | 🔶 | Dockerfile (API, Web), `docker-compose.yml`, `.env.example`, `.dockerignore`. **Chưa chạy `docker build`: máy chưa cài Docker** (đã kiểm `dotnet publish -c Release`) |
+| 58 | 🔶 | `appsettings.Production.json`, `docs/deployment.md` (VPS + Azure), đã chạy thử Production bằng biến môi trường. **Deploy thật cần VPS/Azure của người học** |
+| 59 | ✅ | `docs/BaoCao/DanY_BaoCao.md`, `Chuong3_ThietKe.md` (4 sơ đồ Mermaid) |
+| 60 | ✅ | `docs/SLIDE_OUTLINE.md`, `DEMO_SCRIPT.md`, `QA_PHAN_BIEN.md`, `VIBE_CODING_PLAYBOOK.md`, `CLAUDE.md.template` |
+
+| Báo cáo | ✅ | `docs/BaoCao/DATN_NguyenXuanBac_QuanLyBanHangVaKho.docx` (69 trang, theo mẫu) + `TaiLieu_BaoVe_DoAn.docx`, đã tải lên Drive DATN-UC; `Usecase.drawio` có 21 trang sơ đồ |
+| Rà soát 26/11 | ✅ | Thêm `docs/PLAN.md` (thiếu từ Bài 12) và `README.md`; trùng mã đơn `HD-`/`PN-` khi tạo đồng thời → 409 thay vì 500 (middleware + test); bỏ TODO lỗi thời trong `SeedInitialData`. 115 test xanh; 14 migration chạy sạch trên DB mới, sổ kho khớp tồn |
+
+**Còn mở:** Bài 57 cần cài Docker để chạy `docker compose up --build`; Bài 58 deploy thật cần VPS/Azure; trợ lý AI cần `Anthropic:ApiKey` để thử với Claude thật.
+
+Chưa commit gì từ Bài 16 (Claude không được tự commit) — người học tự `git add -A` rồi `git commit`.

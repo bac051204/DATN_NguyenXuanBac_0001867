@@ -1,6 +1,6 @@
 # Cấu trúc Solution – Hệ thống Quản lý Bán hàng & Kho
 
-Solution `SalesInventory.sln` (.NET 8) được tổ chức theo kiến trúc phân lớp (Layered/Clean Architecture) gồm 4 project chính trong `src/` và 1 project kiểm thử trong `tests/`.
+Solution `SalesInventory.sln` (.NET 8) được tổ chức theo kiến trúc phân lớp (Layered/Clean Architecture) gồm 4 project lõi trong `src/`, ứng dụng giao diện `SalesInventory.Web` (Blazor, đứng ngoài kiến trúc lõi, chỉ gọi API qua HTTP) và 1 project kiểm thử trong `tests/`.
 
 ## Cây thư mục
 
@@ -13,7 +13,8 @@ sales-inventory/
 │   ├── SalesInventory.API/
 │   ├── SalesInventory.Application/
 │   ├── SalesInventory.Domain/
-│   └── SalesInventory.Infrastructure/
+│   ├── SalesInventory.Infrastructure/
+│   └── SalesInventory.Web/            # Blazor Server, gọi API qua HTTP
 └── tests/
     └── SalesInventory.Api.Tests/
 ```
@@ -22,20 +23,18 @@ sales-inventory/
 
 | Project | Tầng | Loại | Trách nhiệm | Tham chiếu tới |
 |---|---|---|---|---|
-| `SalesInventory.Domain` | Domain (lõi) | Class library | Thực thể nghiệp vụ (Sản phẩm, Danh mục, Đơn hàng, Tồn kho…), value object, enum và các quy tắc nghiệp vụ lõi. Không phụ thuộc framework hay hạ tầng. | *(không có)* |
+| `SalesInventory.Domain` | Domain (lõi) | Class library | Thực thể nghiệp vụ (Sản phẩm, Danh mục, Phiếu nhập, Đơn bán, Nhật ký kho…), enum và hằng số nghiệp vụ lõi. Không phụ thuộc framework hay hạ tầng. | *(không có)* |
 | `SalesInventory.Application` | Application (nghiệp vụ / use case) | Class library | Các use case và dịch vụ ứng dụng, DTO, validation, và **interface** cho tầng truy cập dữ liệu (repository, unit of work) để Infrastructure hiện thực. | Domain |
 | `SalesInventory.Infrastructure` | Infrastructure (hạ tầng) | Class library | Hiện thực các interface của Application: EF Core `DbContext`, cấu hình ánh xạ, migrations, repository, kết nối SQL Server và các dịch vụ bên ngoài. | Application, Domain |
 | `SalesInventory.API` | Presentation (trình bày) | ASP.NET Core Web API | Controller / endpoint HTTP, cấu hình DI, middleware, Swagger, xác thực. Là *composition root*: nơi đăng ký Application và Infrastructure vào container. | Application, Infrastructure |
+| `SalesInventory.Web` | Giao diện | Blazor Server | Màn hình người dùng; gọi API qua typed client `IApiClient` (named `HttpClient` `"ApiClient"`). | *(không có; gọi API qua HTTP)* |
 | `SalesInventory.Api.Tests` | Kiểm thử | xUnit | Unit test cho service và integration test cho API. | API |
 
-> **Ghi chú hiện trạng:** entity đã nằm ở `SalesInventory.Domain/Entities`; `AppDbContext`, cấu hình Fluent API và Migrations đã nằm ở `SalesInventory.Infrastructure/Persistence`, đăng ký qua `AddInfrastructure()`. Services và DTO vẫn còn trong API (xem *Nợ kỹ thuật đã biết*).
+> **Ghi chú hiện trạng:** entity ở `SalesInventory.Domain/Entities`; service, DTO, validator (FluentValidation), AutoMapper profile và interface repository ở `SalesInventory.Application`; `AppDbContext`, Fluent API, Migrations, repository, Identity ở `SalesInventory.Infrastructure`. Mọi thay đổi tồn kho đi qua `IStockLedger` (Application/Services/StockLedger.cs).
 
 ## Nợ kỹ thuật đã biết
 
-| # | Nợ | Vì sao chưa sửa | Sửa ở đâu |
-|---|---|---|---|
-| NKT-01 | `ProductService`, `OrderService` (thư mục `Services/`) và DTO (thư mục `Dtos/`) vẫn nằm trong `SalesInventory.API`. Service dùng trực tiếp `AppDbContext` của Infrastructure. | Application không được tham chiếu Infrastructure. Chuyển service sang Application ngay bây giờ sẽ không build được, hoặc phải đảo chiều phụ thuộc. Cần có interface truy cập dữ liệu khai báo ở Application trước. | **Bài 16** (Repository và Service): interface ở Application, cài đặt ở Infrastructure, rồi chuyển service và DTO sang Application. |
-| NKT-02 | Controller trả **entity** thay vì DTO, nên JSON có thêm `"category": null` (sản phẩm) và `"orderId"` (dòng đơn). Không dùng `[JsonIgnore]` (kiến trúc cấm), không bật `ReferenceHandler.IgnoreCycles`. Tạm thời phải tránh `.Include` hai chiều (`Category` ↔ `Products`), vì sẽ lỗi vòng khi tạo JSON. | Đổi hình dạng response thuộc phạm vi bài CRUD. | **Bài 17** (CRUD Danh mục và Sản phẩm): controller trả DTO. |
+Không còn. NKT-01 (service/DTO nằm trong API) và NKT-02 (controller trả entity) đã xử lý xong ở Bài 16–17 (danh mục, sản phẩm) và Bài 32 (đơn bán `SalesOrder` thay cho `Order`). Mọi service và DTO nằm trong `SalesInventory.Application`, mọi controller trả DTO, `Program.cs` không còn `ReferenceHandler.IgnoreCycles`.
 
 ## Sơ đồ phụ thuộc
 
@@ -43,12 +42,14 @@ Mũi tên `A --> B` nghĩa là **A tham chiếu B** (project ngoài tham chiếu
 
 ```mermaid
 graph TD
+    Web["SalesInventory.Web<br/>(Giao diện Blazor)"]
     Tests["SalesInventory.Api.Tests<br/>(Kiểm thử)"]
     API["SalesInventory.API<br/>(Trình bày)"]
     Infra["SalesInventory.Infrastructure<br/>(Hạ tầng – EF Core)"]
     App["SalesInventory.Application<br/>(Nghiệp vụ / Use case)"]
     Domain["SalesInventory.Domain<br/>(Thực thể + Quy tắc lõi)"]
 
+    Web -.->|HTTP| API
     Tests --> API
     API --> App
     API --> Infra

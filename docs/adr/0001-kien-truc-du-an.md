@@ -2,7 +2,7 @@
 
 | Thông tin | Giá trị |
 |---|---|
-| Trạng thái | Đã chấp nhận |
+| Trạng thái | Đã chấp nhận; **điều chỉnh một phần** khi triển khai: Application dùng `IRepository<T>` + `IUnitOfWork` thay cho `IAppDbContext` để không phụ thuộc EF Core (chi tiết: [architecture.md](../architecture.md) mục 4.2) |
 | Ngày | 28/10/2026 |
 | Tài liệu liên quan | [architecture.md](../architecture.md), [SRS.md](../SRS.md) |
 

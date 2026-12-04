@@ -719,7 +719,7 @@ Bài 13–14 dùng **đúng** lược đồ `StockMovement` của khế ước. 
 | Yêu cầu | Quyết định | Thời điểm |
 |---|---|---|
 | Người thực hiện biến động (FR-39) | Thêm cột nullable `StockMovement.CreatedByUserId`, kiểu theo khóa chính bảng `Users`, FK → `Users.Id` | Tuần 4, khi đã có xác thực và bảng `Users` |
-| Giá vốn bình quân gia quyền (FR-26; dùng ở FR-15, FR-37, FR-42, FR-44) | Thêm `Products.AverageCost` và `StockMovement.UnitCost` (nullable), đều `decimal(18,2)`. Tính lại `AverageCost` khi duyệt phiếu nhập, trong cùng transaction với biến động `Import`. Tên `AverageCost`, **không** dùng `CostPrice` (khế ước cấm) | Tuần 5. Nếu `BACKLOG.md` xếp FR-26 là Could thì làm sau cùng |
+| Giá vốn bình quân gia quyền (FR-26; dùng ở FR-15, FR-37, FR-42, FR-44) | Thêm `Products.AverageCost` và `StockMovement.UnitCost` (nullable), đều `decimal(18,2)`. Tính lại `AverageCost` khi duyệt phiếu nhập, trong cùng transaction với biến động `Import`. Khi hủy phiếu nhập đã duyệt (`CancelImport`), tính ngược theo cùng công thức `(tồn × giá vốn − SL hủy × đơn giá nhập) / (tồn − SL hủy)` để giá vốn quay về giá trị trước khi nhập; nếu đã bán bớt giữa lúc duyệt và lúc hủy thì kết quả là xấp xỉ, và không áp dụng khi kết quả âm hoặc tồn còn 0. Tên `AverageCost`, **không** dùng `CostPrice` (khế ước cấm) | Tuần 5. Nếu `BACKLOG.md` xếp FR-26 là Could thì làm sau cùng |
 | Hủy nhập / Hủy bán (FR-39) | **Không** thêm giá trị enum. Ghi một dòng đảo chiều: `MovementType = Adjustment`, `Quantity` ngược dấu với dòng gốc, `ReferenceType` + `ReferenceId` trỏ về đơn gốc, `Reason` là hằng số Domain `CancelImport` / `CancelSale` (bảng ở mục 3.6). Không sửa hay xóa dòng cũ | Tuần 5–6 |
 
 Khi tới Tuần 4–6, đối chiếu lại với nội dung khóa học xem có đặt tên khác không.

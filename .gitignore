@@ -500,3 +500,7 @@ appsettings.*.Local.json
 appsettings.Local.json
 secrets.json
 *.pfx
+
+# User-uploaded files (keep the folder, not the content)
+src/SalesInventory.API/wwwroot/uploads/**
+!src/SalesInventory.API/wwwroot/uploads/products/.gitkeep
