@@ -1,0 +1,58 @@
+# Whole system: SQL Server + Web API + Blazor.
+#   cp .env.example .env   (fill in real values; .env is git-ignored)
+#   docker compose up --build
+# Blazor: http://localhost:8080   Swagger is disabled in Production; API health: http://localhost:8081/api/health
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+    volumes:
+      - sqldata:/var/opt/mssql            # data survives container restarts
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  api:
+    build:
+      context: .
+      dockerfile: src/SalesInventory.API/Dockerfile
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=SalesInventory;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+      Database__MigrateOnStartup: "true"
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env}
+      SeedAdmin__Email: ${SEED_ADMIN_EMAIL:-}
+      SeedAdmin__Password: ${SEED_ADMIN_PASSWORD:-}
+      Anthropic__ApiKey: ${ANTHROPIC_API_KEY:-}
+      AllowedHosts: "*"
+    ports:
+      - "8081:8080"
+    volumes:
+      - uploads:/app/wwwroot/uploads
+      - apilogs:/app/logs
+
+  blazor:
+    build:
+      context: .
+      dockerfile: src/SalesInventory.Web/Dockerfile
+    depends_on:
+      - api
+    environment:
+      ApiBaseUrl: "http://api:8080/"     # service name on the compose network
+    ports:
+      - "8080:8080"
+    volumes:
+      - webkeys:/home/app/.aspnet/DataProtection-Keys   # keeps protected session storage valid across restarts
+
+volumes:
+  sqldata:
+  uploads:
+  apilogs:
+  webkeys:

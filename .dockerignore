@@ -1,0 +1,19 @@
+# Keep the build context small and free of secrets / local state.
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/*.user
+**/logs/
+**/wwwroot/uploads/
+**/appsettings.*.Local.json
+**/TestResults/
+.git/
+.env
+.config/
+tests/
+docs/
+*.md
+# ...but the assistant knowledge documents ARE needed in the image.
+!src/SalesInventory.API/Knowledge/
+!src/SalesInventory.API/Knowledge/*.md
