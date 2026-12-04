@@ -17,6 +17,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SalesInventory.Application"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SalesInventory.Infrastructure", "src\SalesInventory.Infrastructure\SalesInventory.Infrastructure.csproj", "{353A1F65-BC1C-4F5A-98DB-BC49AAD35F6D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SalesInventory.Web", "src\SalesInventory.Web\SalesInventory.Web.csproj", "{9108EDCA-9371-444E-8906-9E11AB4DFBDB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -46,6 +48,10 @@ Global
 		{353A1F65-BC1C-4F5A-98DB-BC49AAD35F6D}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{353A1F65-BC1C-4F5A-98DB-BC49AAD35F6D}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{353A1F65-BC1C-4F5A-98DB-BC49AAD35F6D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9108EDCA-9371-444E-8906-9E11AB4DFBDB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9108EDCA-9371-444E-8906-9E11AB4DFBDB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9108EDCA-9371-444E-8906-9E11AB4DFBDB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9108EDCA-9371-444E-8906-9E11AB4DFBDB}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{51B83558-FFDD-495D-9302-3D8CCB4307D0} = {BFBE090F-9188-4E1B-A65E-ABEF8324431A}
@@ -53,5 +59,6 @@ Global
 		{308B271D-9E30-4352-A6C4-DE048D93683F} = {BFBE090F-9188-4E1B-A65E-ABEF8324431A}
 		{0EDF1EE4-88C5-4D18-B258-AFB43BF976A7} = {BFBE090F-9188-4E1B-A65E-ABEF8324431A}
 		{353A1F65-BC1C-4F5A-98DB-BC49AAD35F6D} = {BFBE090F-9188-4E1B-A65E-ABEF8324431A}
+		{9108EDCA-9371-444E-8906-9E11AB4DFBDB} = {BFBE090F-9188-4E1B-A65E-ABEF8324431A}
 	EndGlobalSection
 EndGlobal

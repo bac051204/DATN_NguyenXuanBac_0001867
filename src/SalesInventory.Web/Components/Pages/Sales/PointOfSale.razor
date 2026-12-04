@@ -1,0 +1,190 @@
+@page "/pos"
+@inject IApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>Bán hàng (POS)</PageTitle>
+<h1 class="page-title">Quầy bán hàng</h1>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card-panel">
+            <input class="form-control mb-3" placeholder="Tìm sản phẩm theo tên hoặc mã…" @bind="_search" @bind:event="oninput" @bind:after="SearchAsync" />
+            @if (_loading)
+            {
+                <Spinner />
+            }
+            else if (_products.Count == 0)
+            {
+                <p class="text-muted mb-0">Không có sản phẩm.</p>
+            }
+            else
+            {
+                <div class="row g-2">
+                    @foreach (var p in _products)
+                    {
+                        <div class="col-md-4">
+                            <button type="button" class="btn btn-light border w-100 text-start h-100" disabled="@(p.StockQuantity == 0)" @onclick="() => AddToCart(p)">
+                                <div class="fw-semibold">@p.Name</div>
+                                <div class="small text-muted">@p.Sku</div>
+                                <div class="d-flex justify-content-between small mt-1">
+                                    <span>@Formatting.Money(p.SalePrice)</span>
+                                    <span class="@(p.StockQuantity == 0 ? "text-danger" : "")">Tồn: @p.StockQuantity</span>
+                                </div>
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card-panel">
+            <h6>Giỏ hàng</h6>
+            <EditForm Model="_checkout" OnValidSubmit="AskCheckout" FormName="pos-checkout">
+                <DataAnnotationsValidator />
+                <div class="mb-2">
+                    <label class="form-label small">Khách hàng</label>
+                    <InputSelect class="form-select form-select-sm" @bind-Value="_checkout.CustomerId">
+                        <option value="">Khách lẻ</option>
+                        @foreach (var c in _customers) { <option value="@c.Id">@c.FullName - @c.Phone</option> }
+                    </InputSelect>
+                </div>
+
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Sản phẩm</th><th style="width:90px">SL</th><th class="text-money">Thành tiền</th><th></th></tr></thead>
+                    <tbody>
+                        @if (_cart.Count == 0) { <tr><td colspan="4" class="text-muted">Chưa có sản phẩm.</td></tr> }
+                        @foreach (var line in _cart)
+                        {
+                            <tr class="@(line.ExceedsStock ? "table-danger" : "")">
+                                <td>
+                                    @line.ProductName
+                                    @if (line.ExceedsStock) { <div class="small text-danger">Chỉ còn @line.Available sản phẩm</div> }
+                                </td>
+                                <td><input type="number" min="1" max="9999" class="form-control form-control-sm" @bind="line.Quantity" /></td>
+                                <td class="text-money">@Formatting.Money(line.LineTotal)</td>
+                                <td><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _cart.Remove(line)">×</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                <div class="mb-2">
+                    <label class="form-label small">Giảm giá (₫)</label>
+                    <InputNumber class="form-control form-control-sm" @bind-Value="_checkout.DiscountAmount" />
+                    <ValidationMessage For="() => _checkout.DiscountAmount" />
+                </div>
+
+                <div class="d-flex justify-content-between"><span>Tổng số lượng</span><strong>@_cart.Sum(l => l.Quantity)</strong></div>
+                <div class="d-flex justify-content-between"><span>Tiền hàng</span><span>@Formatting.Money(Subtotal)</span></div>
+                <div class="d-flex justify-content-between fs-5 mt-1"><span>Tổng thanh toán</span><strong>@Formatting.Money(Math.Max(0, Subtotal - _checkout.DiscountAmount))</strong></div>
+
+                @if (_cart.Any(l => l.ExceedsStock))
+                {
+                    <div class="alert alert-warning py-2 mt-2 mb-0">Có sản phẩm vượt tồn kho, vui lòng giảm số lượng trước khi chốt đơn.</div>
+                }
+                @if (_checkout.DiscountAmount > Subtotal)
+                {
+                    <div class="alert alert-warning py-2 mt-2 mb-0">Giảm giá không được vượt tiền hàng.</div>
+                }
+
+                <button type="submit" class="btn btn-primary w-100 mt-3" disabled="@(!CanCheckout || _saving)">
+                    @if (_saving) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                    Chốt đơn
+                </button>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+<ConfirmDialog @ref="_confirm" Title="Chốt đơn" ConfirmText="Chốt đơn" ConfirmCss="btn-primary"
+               Message="@($"Chốt đơn {_cart.Count} sản phẩm, tổng {Formatting.Money(Math.Max(0, Subtotal - _checkout.DiscountAmount))}?")"
+               OnConfirm="CheckoutAsync" />
+
+@code {
+    private List<ProductDto> _products = new();
+    private List<CustomerDto> _customers = new();
+    private readonly List<CartLineVm> _cart = new();
+    private readonly CheckoutModel _checkout = new();
+    private string? _search;
+    private bool _loading = true;
+    private bool _saving;
+    private ConfirmDialog _confirm = default!;
+
+    private decimal Subtotal => _cart.Sum(l => l.LineTotal);
+
+    // Block checkout when any line exceeds stock or the quantity is out of range.
+    private bool CanCheckout => _cart.Count > 0 && _cart.All(l => !l.ExceedsStock && l.Quantity is >= 1 and <= 9999)
+                                && _checkout.DiscountAmount <= Subtotal;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _customers = (await Api.GetAsync<PagedResult<CustomerDto>>("api/customers?pageSize=100")).Items; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        _loading = true;
+        try
+        {
+            var keyword = Uri.EscapeDataString(_search?.Trim() ?? "");
+            _products = (await Api.GetAsync<PagedResult<ProductDto>>($"api/products?activeOnly=true&pageSize=30&keyword={keyword}")).Items;
+        }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+        finally { _loading = false; }
+    }
+
+    // Same product again: increase quantity instead of adding a new line (FR-BAN-05).
+    private void AddToCart(ProductDto product)
+    {
+        var line = _cart.FirstOrDefault(l => l.ProductId == product.Id);
+        if (line is null)
+            _cart.Add(new CartLineVm { ProductId = product.Id, Sku = product.Sku, ProductName = product.Name, UnitPrice = product.SalePrice, Available = product.StockQuantity, Quantity = 1 });
+        else if (line.Quantity < line.Available)
+            line.Quantity++;
+        else
+            Toasts.ShowWarning($"Chỉ còn {line.Available} '{line.ProductName}'.");
+    }
+
+    private void AskCheckout()
+    {
+        if (CanCheckout) _confirm.Show();
+    }
+
+    private async Task CheckoutAsync()
+    {
+        _saving = true;
+        try
+        {
+            var result = await Api.PostAsync<CreateSalesOrderResult>("api/sales-orders", new CreateSalesOrderRequest(
+                _checkout.CustomerId, _checkout.DiscountAmount, null,
+                _cart.Select(l => new CreateSalesOrderItemRequest(l.ProductId, l.Quantity)).ToList()));
+            Toasts.ShowSuccess($"Đã tạo đơn #{result.Order.Code}");
+            foreach (var w in result.LowStockWarnings)
+                Toasts.ShowWarning($"Sắp hết hàng: {w.ProductName} còn {w.StockQuantity} (ngưỡng {w.ReorderLevel}).");
+            _cart.Clear();
+            _checkout.DiscountAmount = 0;
+            await SearchAsync(); // refresh stock numbers
+        }
+        catch (ApiException ex)
+        {
+            Toasts.ShowError(ex.Message);
+            await SearchAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private class CheckoutModel
+    {
+        public int? CustomerId { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Range(typeof(decimal), "0", "1000000000", ErrorMessage = "Giảm giá không được âm.")]
+        public decimal DiscountAmount { get; set; }
+    }
+}

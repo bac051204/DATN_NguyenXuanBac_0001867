@@ -1,0 +1,70 @@
+@page "/products/{Id:int}/edit"
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Sửa sản phẩm</PageTitle>
+<h1 class="page-title">Sửa sản phẩm</h1>
+
+<div class="card-panel">
+    @if (_model is null)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <ProductForm Model="_model" IsEdit="true" OnValidSubmit="SaveAsync" Busy="_busy" ServerErrors="_errors" />
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private ProductFormModel? _model;
+    private List<string> _errors = new();
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var product = await Api.GetAsync<ProductDto>($"api/products/{Id}");
+            // Purchase price is internal (FR-15): only Admin can read it, via a separate endpoint.
+            var pricing = await Api.GetAsync<ProductPricingDto>($"api/products/{Id}/pricing");
+            _model = new ProductFormModel
+            {
+                Sku = product.Sku, Name = product.Name, CategoryId = product.CategoryId, SalePrice = product.SalePrice,
+                PurchasePrice = pricing.PurchasePrice, StockQuantity = product.StockQuantity, Unit = product.Unit,
+                ReorderLevel = product.ReorderLevel, Description = product.Description, IsActive = product.IsActive
+            };
+        }
+        catch (ApiException ex)
+        {
+            Toasts.ShowError(ex.Message);
+            Nav.NavigateTo("products");
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_model is null) return;
+        _busy = true;
+        _errors = new();
+        try
+        {
+            await Api.PutAsync($"api/products/{Id}", new UpdateProductRequest(
+                _model.Name.Trim(), _model.PurchasePrice, _model.SalePrice, _model.CategoryId, _model.Description,
+                _model.Unit.Trim(), _model.IsActive, _model.ReorderLevel));
+            Toasts.ShowSuccess("Đã lưu sản phẩm");
+            Nav.NavigateTo("products");
+        }
+        catch (ApiException ex)
+        {
+            _errors = ProductErrors.From(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

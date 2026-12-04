@@ -1,0 +1,45 @@
+@implements IDisposable
+@inject ToastService Toasts
+
+<div class="toast-stack">
+    @foreach (var toast in _visible)
+    {
+        <div class="app-toast @CssFor(toast.Level)" role="alert">
+            <span>@toast.Text</span>
+            <button type="button" class="btn-close btn-close-white ms-3" aria-label="Đóng" @onclick="() => Hide(toast.Id)"></button>
+        </div>
+    }
+</div>
+
+@code {
+    private readonly List<ToastMessage> _visible = new();
+
+    protected override void OnInitialized() => Toasts.Shown += OnShown;
+
+    private void OnShown(ToastMessage toast)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            _visible.Add(toast);
+            StateHasChanged();
+            // Auto-hide after 4 seconds.
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            Hide(toast.Id);
+        });
+    }
+
+    private void Hide(Guid id)
+    {
+        if (_visible.RemoveAll(t => t.Id == id) > 0)
+            InvokeAsync(StateHasChanged);
+    }
+
+    private static string CssFor(ToastLevel level) => level switch
+    {
+        ToastLevel.Success => "toast-success",
+        ToastLevel.Warning => "toast-warning",
+        _ => "toast-error"
+    };
+
+    public void Dispose() => Toasts.Shown -= OnShown;
+}

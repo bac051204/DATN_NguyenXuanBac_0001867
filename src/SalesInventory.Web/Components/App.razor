@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <link rel="stylesheet" href="bootstrap/bootstrap.min.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="SalesInventory.Web.styles.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <HeadOutlet @rendermode="RenderModeServer" />
+</head>
+
+<body>
+    <Routes @rendermode="RenderModeServer" />
+    <script src="_framework/blazor.web.js"></script>
+    <script>
+        // Saves a file sent from .NET (DotNetStreamReference) - used for Excel/PDF downloads.
+        window.downloadFileFromStream = async (fileName, contentStreamReference) => {
+            const arrayBuffer = await contentStreamReference.arrayBuffer();
+            const url = URL.createObjectURL(new Blob([arrayBuffer]));
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = fileName ?? '';
+            anchor.click();
+            anchor.remove();
+            URL.revokeObjectURL(url);
+        };
+    </script>
+</body>
+
+</html>
+
+@code {
+    // Interactive Server for the whole app. Prerendering is off because the token lives in
+    // ProtectedSessionStorage, which needs the browser connection (JS interop) to be read.
+    private static readonly IComponentRenderMode RenderModeServer = new InteractiveServerRenderMode(prerender: false);
+}

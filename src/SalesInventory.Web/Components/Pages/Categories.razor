@@ -1,0 +1,39 @@
+@page "/categories"
+@inject IApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>Danh mục</PageTitle>
+<h1 class="page-title">Danh mục</h1>
+
+<div class="card-panel">
+    @if (_items is null)
+    {
+        <Spinner />
+    }
+    else if (_items.Count == 0)
+    {
+        <p class="text-muted mb-0">Chưa có danh mục.</p>
+    }
+    else
+    {
+        <table class="table table-hover mb-0">
+            <thead><tr><th>#</th><th>Tên danh mục</th><th>Mô tả</th></tr></thead>
+            <tbody>
+                @foreach (var c in _items)
+                {
+                    <tr><td>@c.Id</td><td>@c.Name</td><td>@c.Description</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private List<CategoryDto>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _items = await Api.GetAsync<List<CategoryDto>>("api/categories"); }
+        catch (ApiException ex) { _items = []; Toasts.ShowError(ex.Message); }
+    }
+}

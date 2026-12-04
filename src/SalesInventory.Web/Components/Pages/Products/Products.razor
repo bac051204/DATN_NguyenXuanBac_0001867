@@ -1,0 +1,238 @@
+@page "/products"
+@implements IDisposable
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject TokenStore Tokens
+@inject NavigationManager Nav
+
+<PageTitle>Sản phẩm</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="page-title mb-0">Sản phẩm</h1>
+    @if (Tokens.IsInRole("Admin"))
+    {
+        <a class="btn btn-primary" href="products/new">+ Thêm sản phẩm</a>
+    }
+</div>
+
+<div class="card-panel">
+    @* Filters: every change reloads from the API (server-side), keyword is debounced. *@
+    <div class="row g-2 mb-3">
+        <div class="col-md-3">
+            <input class="form-control" placeholder="Tìm theo tên, mã, mô tả…" @bind="_keyword" @bind:event="oninput" @bind:after="OnKeywordChanged" />
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_categoryId" @bind:after="ReloadFromFirstPage">
+                <option value="">Tất cả danh mục</option>
+                @foreach (var c in _categories)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <input type="number" min="0" class="form-control" placeholder="Giá từ" @bind="_minPrice" @bind:after="ReloadFromFirstPage" />
+        </div>
+        <div class="col-md-2">
+            <input type="number" min="0" class="form-control" placeholder="Giá đến" @bind="_maxPrice" @bind:after="ReloadFromFirstPage" />
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="_sortOption" @bind:after="OnSortOptionChanged">
+                <option value="name-asc">Tên A → Z</option>
+                <option value="name-desc">Tên Z → A</option>
+                <option value="price-asc">Giá tăng dần</option>
+                <option value="price-desc">Giá giảm dần</option>
+                <option value="stock-asc">Tồn kho tăng dần</option>
+                <option value="stock-desc">Tồn kho giảm dần</option>
+            </select>
+        </div>
+    </div>
+
+    @if (_loading)
+    {
+        <Spinner Text="Đang tải…" />
+    }
+    else if (_page is null || _page.Items.Count == 0)
+    {
+        <p class="text-muted mb-0">Không có sản phẩm.</p>
+    }
+    else
+    {
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>SKU</th>
+                    <th class="sortable" @onclick='() => SortByColumn("name")'>Tên @Arrow("name")</th>
+                    <th>Danh mục</th>
+                    <th class="sortable text-money" @onclick='() => SortByColumn("price")'>Giá @Arrow("price")</th>
+                    <th class="sortable text-end" @onclick='() => SortByColumn("stock")'>Tồn kho @Arrow("stock")</th>
+                    <th>Trạng thái</th>
+                    @if (Tokens.IsInRole("Admin")) { <th></th> }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in _page.Items)
+                {
+                    <tr>
+                        <td>@p.Sku</td>
+                        <td>@p.Name</td>
+                        <td>@p.CategoryName</td>
+                        <td class="text-money">@Formatting.Money(p.SalePrice)</td>
+                        <td class="text-end">
+                            @p.StockQuantity @p.Unit
+                            @if (p.ReorderLevel > 0 && p.StockQuantity <= p.ReorderLevel)
+                            {
+                                <span class="badge bg-warning text-dark ms-1">Sắp hết</span>
+                            }
+                        </td>
+                        <td>@(p.IsActive ? "Đang bán" : "Ngừng kinh doanh")</td>
+                        @if (Tokens.IsInRole("Admin"))
+                        {
+                            <td class="text-end text-nowrap">
+                                <a class="btn btn-sm btn-outline-primary" href="products/@p.Id/edit">Sửa</a>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => AskDelete(p)" disabled="@_busy">Xoá</button>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="d-flex justify-content-between align-items-center">
+            <span class="text-muted small">Tổng @_page.TotalCount sản phẩm</span>
+            <div class="d-flex align-items-center gap-2">
+                <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNumber <= 1)" @onclick="() => GoToPage(_pageNumber - 1)">Trước</button>
+                <span>Trang @_pageNumber / @Math.Max(1, _page.TotalPages)</span>
+                <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNumber >= _page.TotalPages)" @onclick="() => GoToPage(_pageNumber + 1)">Sau</button>
+            </div>
+        </div>
+    }
+</div>
+
+<ConfirmDialog @ref="_confirm" Title="Xoá sản phẩm" ConfirmText="Xoá"
+               Message="@($"Bạn có chắc muốn xoá sản phẩm '{_toDelete?.Name}'? Thao tác này không hoàn tác được.")"
+               OnConfirm="DeleteAsync" />
+
+@code {
+    private const int PageSize = 10;
+
+    private PagedResult<ProductDto>? _page;
+    private List<CategoryDto> _categories = new();
+    private bool _loading = true;
+    private bool _busy;
+
+    private string? _keyword;
+    private int? _categoryId;
+    private decimal? _minPrice;
+    private decimal? _maxPrice;
+    private string _sortBy = "name";
+    private bool _sortDescending;
+    private string _sortOption = "name-asc";
+    private int _pageNumber = 1;
+
+    private CancellationTokenSource? _debounce;
+    private ConfirmDialog _confirm = default!;
+    private ProductDto? _toDelete;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _categories = await Api.GetAsync<List<CategoryDto>>("api/categories"); }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var query = new List<string> { $"page={_pageNumber}", $"pageSize={PageSize}", $"sortBy={_sortBy}", $"sortDescending={_sortDescending}" };
+            if (!string.IsNullOrWhiteSpace(_keyword)) query.Add($"keyword={Uri.EscapeDataString(_keyword.Trim())}");
+            if (_categoryId is { } c) query.Add($"categoryId={c}");
+            if (_minPrice is { } min) query.Add($"minPrice={min}");
+            if (_maxPrice is { } max) query.Add($"maxPrice={max}");
+            _page = await Api.GetAsync<PagedResult<ProductDto>>("api/products?" + string.Join("&", query));
+        }
+        catch (ApiException ex)
+        {
+            // Friendly toast instead of a blank page; never show technical details.
+            Toasts.ShowError(ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // Debounce ~400 ms so typing does not call the API on every keystroke.
+    private async Task OnKeywordChanged()
+    {
+        _debounce?.Cancel();
+        _debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(400, _debounce.Token);
+            await ReloadFromFirstPage();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private Task ReloadFromFirstPage()
+    {
+        _pageNumber = 1;
+        return LoadAsync();
+    }
+
+    private Task OnSortOptionChanged()
+    {
+        var parts = _sortOption.Split('-');
+        (_sortBy, _sortDescending) = (parts[0], parts[1] == "desc");
+        return ReloadFromFirstPage();
+    }
+
+    // Click a header to sort by it; click again to reverse the direction.
+    private Task SortByColumn(string column)
+    {
+        _sortDescending = _sortBy == column && !_sortDescending;
+        _sortBy = column;
+        _sortOption = $"{_sortBy}-{(_sortDescending ? "desc" : "asc")}";
+        return ReloadFromFirstPage();
+    }
+
+    private string Arrow(string column) => _sortBy != column ? "" : _sortDescending ? "▼" : "▲";
+
+    private Task GoToPage(int page)
+    {
+        _pageNumber = page;
+        return LoadAsync();
+    }
+
+    private void AskDelete(ProductDto product)
+    {
+        _toDelete = product;
+        _confirm.Show();
+    }
+
+    // Only runs after the user clicks "Xoá" in the confirm dialog.
+    private async Task DeleteAsync()
+    {
+        if (_toDelete is null) return;
+        _busy = true;
+        try
+        {
+            await Api.DeleteAsync($"api/products/{_toDelete.Id}");
+            Toasts.ShowSuccess($"Đã xoá sản phẩm '{_toDelete.Name}'.");
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Toasts.ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _debounce?.Cancel();
+}

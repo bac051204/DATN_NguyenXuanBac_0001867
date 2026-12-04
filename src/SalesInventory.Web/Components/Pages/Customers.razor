@@ -1,0 +1,45 @@
+@page "/customers"
+@inject IApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>Khách hàng</PageTitle>
+<h1 class="page-title">Khách hàng</h1>
+
+<div class="card-panel">
+    <input class="form-control mb-3" style="max-width:320px" placeholder="Tìm theo tên hoặc số điện thoại…"
+           @bind="_search" @bind:event="oninput" @bind:after="LoadAsync" />
+    @if (_page is null)
+    {
+        <Spinner />
+    }
+    else if (_page.Items.Count == 0)
+    {
+        <p class="text-muted mb-0">Không có khách hàng.</p>
+    }
+    else
+    {
+        <table class="table table-hover mb-0">
+            <thead><tr><th>Họ tên</th><th>Điện thoại</th><th>Email</th><th>Địa chỉ</th><th>Ngày tạo</th></tr></thead>
+            <tbody>
+                @foreach (var c in _page.Items)
+                {
+                    <tr><td>@c.FullName</td><td>@c.Phone</td><td>@c.Email</td><td>@c.Address</td><td>@Formatting.Date(c.CreatedAt)</td></tr>
+                }
+            </tbody>
+        </table>
+        <p class="text-muted small mt-2 mb-0">Tổng @_page.TotalCount khách hàng</p>
+    }
+</div>
+
+@code {
+    private PagedResult<CustomerDto>? _page;
+    private string? _search;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try { _page = await Api.GetAsync<PagedResult<CustomerDto>>($"api/customers?pageSize=50&search={Uri.EscapeDataString(_search ?? "")}"); }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+    }
+}

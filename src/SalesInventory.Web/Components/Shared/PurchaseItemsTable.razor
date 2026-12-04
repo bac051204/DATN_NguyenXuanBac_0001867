@@ -1,0 +1,35 @@
+@* Lines of a purchase order: shows line totals and the order total, lets the user remove a line. *@
+<table class="table align-middle">
+    <thead>
+        <tr><th>Sản phẩm</th><th class="text-end">Số lượng</th><th class="text-money">Giá nhập</th><th class="text-money">Thành tiền</th><th></th></tr>
+    </thead>
+    <tbody>
+        @if (Items.Count == 0)
+        {
+            <tr><td colspan="5" class="text-muted">Chưa có dòng hàng.</td></tr>
+        }
+        @foreach (var item in Items)
+        {
+            <tr>
+                <td>@item.ProductName <span class="text-muted small">(@item.Sku)</span></td>
+                <td class="text-end">@item.Quantity</td>
+                <td class="text-money">@Formatting.Money(item.UnitCost)</td>
+                <td class="text-money">@Formatting.Money(item.LineTotal)</td>
+                <td class="text-end">
+                    @if (OnRemove.HasDelegate)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => OnRemove.InvokeAsync(item)">Xoá</button>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+    <tfoot>
+        <tr class="fw-semibold"><td colspan="3" class="text-end">Tổng phiếu</td><td class="text-money">@Formatting.Money(Items.Sum(i => i.LineTotal))</td><td></td></tr>
+    </tfoot>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public List<PurchaseItemVm> Items { get; set; } = new();
+    [Parameter] public EventCallback<PurchaseItemVm> OnRemove { get; set; }
+}

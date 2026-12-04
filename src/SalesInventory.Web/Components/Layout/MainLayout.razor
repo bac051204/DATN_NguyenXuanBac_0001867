@@ -1,0 +1,49 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject TokenStore Tokens
+@inject AuthService Auth
+
+<div class="app-shell">
+    <aside class="app-sidebar">
+        <div class="brand">
+            <span class="brand-mark">SI</span>
+            <span>Bán hàng &amp; Kho</span>
+        </div>
+        <NavMenu />
+    </aside>
+
+    <div class="app-main">
+        <header class="app-topbar">
+            <span class="fw-semibold">Hệ thống Quản lý Bán hàng &amp; Kho</span>
+            @if (Tokens.IsAuthenticated)
+            {
+                <div class="d-flex align-items-center gap-3">
+                    <span class="text-muted small">@Tokens.Email (@string.Join(", ", Tokens.Roles))</span>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="Auth.LogoutAsync">Đăng xuất</button>
+                </div>
+            }
+        </header>
+
+        <main class="app-content">
+            <AuthGuard>
+                @Body
+            </AuthGuard>
+        </main>
+    </div>
+</div>
+
+<ToastContainer />
+
+@code {
+    protected override void OnInitialized() => Tokens.Changed += Refresh;
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Tokens.Changed -= Refresh;
+}
+
+<div id="blazor-error-ui">
+    Đã xảy ra lỗi không mong muốn.
+    <a href="" class="reload">Tải lại</a>
+    <a class="dismiss">🗙</a>
+</div>

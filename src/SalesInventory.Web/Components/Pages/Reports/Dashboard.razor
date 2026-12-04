@@ -1,0 +1,82 @@
+@page "/dashboard"
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject TokenStore Tokens
+
+<PageTitle>Tổng quan KPI</PageTitle>
+<h1 class="page-title">Tổng quan KPI</h1>
+
+@if (!Tokens.IsInRole("Admin"))
+{
+    <div class="alert alert-info">Bảng chỉ số chỉ dành cho Admin (có doanh thu và giá vốn).</div>
+}
+else
+{
+    <div class="card-panel mb-3 d-flex flex-wrap gap-2 align-items-end">
+        <div>
+            <label class="form-label small mb-1">Từ ngày</label>
+            <input type="date" class="form-control" @bind="_from" />
+        </div>
+        <div>
+            <label class="form-label small mb-1">Đến ngày</label>
+            <input type="date" class="form-control" @bind="_to" />
+        </div>
+        <button class="btn btn-primary" @onclick="LoadAsync" disabled="@_loading">Xem</button>
+    </div>
+
+    @if (_loading)
+    {
+        <Spinner />
+    }
+    else if (_summary is not null)
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-md-3"><div class="kpi-card"><div class="kpi-label">Doanh thu</div><div class="kpi-value">@Formatting.Money(_summary.TotalRevenue)</div></div></div>
+            <div class="col-md-3"><div class="kpi-card"><div class="kpi-label">Số đơn hoàn tất</div><div class="kpi-value">@_summary.OrderCount</div></div></div>
+            <div class="col-md-3"><div class="kpi-card"><div class="kpi-label">Giá trị tồn kho (giá vốn)</div><div class="kpi-value">@Formatting.Money(_summary.InventoryValue)</div></div></div>
+            <div class="col-md-3"><div class="kpi-card" style="border-left-color:#b45309"><div class="kpi-label">Cảnh báo sắp hết hàng</div><div class="kpi-value">@_summary.LowStockCount</div></div></div>
+        </div>
+
+        <div class="card-panel">
+            <h6>Cảnh báo quan trọng</h6>
+            @if (_summary.LowStockItems.Count == 0)
+            {
+                <p class="text-muted mb-0">Không có sản phẩm nào dưới ngưỡng tồn tối thiểu.</p>
+            }
+            else
+            {
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>SKU</th><th>Sản phẩm</th><th class="text-end">Tồn còn lại</th><th class="text-end">Ngưỡng</th><th class="text-end">Gợi ý nhập</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in _summary.LowStockItems)
+                        {
+                            <tr>
+                                <td>@p.Sku</td><td>@p.Name</td><td class="text-end">@p.StockQuantity</td><td class="text-end">@p.ReorderLevel</td>
+                                @* FR-38: suggested quantity = 2 x reorder level - current stock *@
+                                <td class="text-end">@Math.Max(0, 2 * p.ReorderLevel - p.StockQuantity)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+}
+
+@code {
+    private DashboardSummaryDto? _summary;
+    private bool _loading;
+    // Default: last 30 days (Vietnam date).
+    private DateOnly _to = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+    private DateOnly _from = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(-29);
+
+    protected override Task OnInitializedAsync() => Tokens.IsInRole("Admin") ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _summary = await Api.GetAsync<DashboardSummaryDto>($"api/dashboard/summary?from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}"); }
+        catch (ApiException ex) { Toasts.ShowError(string.Join(" ", ex.AllMessages)); }
+        finally { _loading = false; }
+    }
+}

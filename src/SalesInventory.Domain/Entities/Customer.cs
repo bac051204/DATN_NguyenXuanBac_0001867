@@ -8,6 +8,8 @@ public class Customer
     public string? Email { get; set; }
     public string? Address { get; set; }
 
-    // One customer places many orders.
-    public List<Order> Orders { get; set; } = new List<Order>();
+    public DateTime CreatedAt { get; set; }
+
+    // One customer places many sales orders.
+    public List<SalesOrder> SalesOrders { get; set; } = new();
 }

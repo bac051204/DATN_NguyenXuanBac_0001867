@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace SalesInventory.Api.Controllers;
@@ -8,10 +9,10 @@ namespace SalesInventory.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/health")]
+[AllowAnonymous]
 public class HealthController : ControllerBase
 {
-    // Must stay [AllowAnonymous] once authentication is added (Week 4),
-    // so load balancers / container health checks can call it without a token.
+    // Must stay [AllowAnonymous]: load balancers / container health checks call it without a token.
     [HttpGet]
     public IActionResult Get() => Ok(new { status = "ok" });
 }

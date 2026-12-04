@@ -9,45 +9,30 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SalesInventory.Infrastructure.Persistence;
-using SalesInventory.Api.Dtos;
+using SalesInventory.Application.Dtos;
 using SalesInventory.Domain.Entities;
 
 namespace SalesInventory.Api.Tests;
 
 public class ApiIntegrationTests : IDisposable
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter() }
-    };
+    private static readonly JsonSerializerOptions Json = TestApi.Json;
 
-    // Mỗi test có factory + SQLite in-memory riêng để dữ liệu không ảnh hưởng lẫn nhau.
-    private readonly TestDb _db = new();
-    private readonly WebApplicationFactory<Program> _factory;
+    // Each test class instance gets its own API + SQLite database; the client is logged in as Admin.
+    private readonly TestApi _api = new();
     private readonly HttpClient _client;
 
     public ApiIntegrationTests()
     {
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services =>
-            {
-                services.RemoveAll<DbContextOptions<AppDbContext>>();
-                services.AddDbContext<AppDbContext>(o => o.UseSqlite(_db.Connection));
-            }));
-        _client = _factory.CreateClient();
+        _client = _api.AsAdminAsync().GetAwaiter().GetResult();
     }
 
-    public void Dispose()
-    {
-        _client.Dispose();
-        _factory.Dispose();
-        _db.Dispose();
-    }
+    public void Dispose() => _api.Dispose();
 
     [Fact]
     public async Task Health_Returns200WithStatusOk()
     {
-        var response = await _client.GetAsync("/api/health");
+        var response = await _api.Anonymous().GetAsync("/api/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
@@ -59,26 +44,29 @@ public class ApiIntegrationTests : IDisposable
     {
         // POST
         var created = await _client.PostAsJsonAsync("/api/products",
-            new CreateProductRequest("SP001", "Bút bi", 5000, 10, 1));
+            new CreateProductDto("SP001", "Bút bi", 0, 5000, 10, 1));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var product = (await created.Content.ReadFromJsonAsync<Product>(Json))!;
+        var product = (await created.Content.ReadFromJsonAsync<ProductDto>(Json))!;
 
         // GET list + GET by id
-        var all = await _client.GetFromJsonAsync<List<Product>>("/api/products", Json);
-        Assert.Single(all!);
+        var all = await _client.GetFromJsonAsync<PagedResult<ProductDto>>("/api/products", Json);
+        Assert.Single(all!.Items);
+        Assert.DoesNotContain("purchasePrice", await _client.GetStringAsync("/api/products"), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("Bút bi", (await GetProduct(product.Id)).Name);
 
         // PUT
         var updated = await _client.PutAsJsonAsync($"/api/products/{product.Id}",
-            new UpdateProductRequest("SP001", "Bút bi xanh", 6000, 8, 2));
+            new UpdateProductDto("Bút bi xanh", 0, 6000, 2));
         updated.EnsureSuccessStatusCode();
         var afterUpdate = await GetProduct(product.Id);
         Assert.Equal((6000m, 2), (afterUpdate.SalePrice, afterUpdate.CategoryId));
 
-        // DELETE
-        var deleted = await _client.DeleteAsync($"/api/products/{product.Id}");
+        // DELETE: a product with stock history is kept (409); one without history is removed (204).
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.DeleteAsync($"/api/products/{product.Id}")).StatusCode);
+        var fresh = await CreateProduct("SP002", stock: 0);
+        var deleted = await _client.DeleteAsync($"/api/products/{fresh.Id}");
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/products/{product.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/products/{fresh.Id}")).StatusCode);
     }
 
     [Theory]
@@ -87,7 +75,7 @@ public class ApiIntegrationTests : IDisposable
     public async Task CreateProduct_NegativePriceOrStock_Returns400(decimal price, int stock)
     {
         var response = await _client.PostAsJsonAsync("/api/products",
-            new CreateProductRequest("SP001", "Bút bi", price, stock, 1));
+            new CreateProductDto("SP001", "Bút bi", 0, price, stock, 1));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -98,7 +86,7 @@ public class ApiIntegrationTests : IDisposable
         var product = await CreateProduct("SP001", stock: 1);
 
         var response = await _client.PutAsJsonAsync($"/api/products/{product.Id}",
-            new UpdateProductRequest("SP001", "Bút bi", -5, 1, 1));
+            new UpdateProductDto("Bút bi", 0, -5, 1));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -109,7 +97,7 @@ public class ApiIntegrationTests : IDisposable
         await CreateProduct("SP001", stock: 1);
 
         var response = await _client.PostAsJsonAsync("/api/products",
-            new CreateProductRequest("SP001", "Khác", 1, 1, 1));
+            new CreateProductDto("SP001", "Khác", 0, 1, 1, 1));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
@@ -123,40 +111,73 @@ public class ApiIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OrderFlow_CreateAndCancel_UpdatesStock()
+    public async Task Categories_GetAll_ReturnsSeededCategories()
     {
-        var product = await CreateProduct("SP001", stock: 10);
+        var all = await _client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", Json);
 
-        var orderResponse = await _client.PostAsJsonAsync("/api/orders",
-            new CreateOrderRequest("Khách A", [new OrderLineRequest(product.Id, 4)]));
-        Assert.Equal(HttpStatusCode.Created, orderResponse.StatusCode);
-        var order = await orderResponse.Content.ReadFromJsonAsync<Order>(Json);
-        Assert.Equal(6, (await GetProduct(product.Id)).StockQuantity);
-
-        var cancel = await _client.PostAsync($"/api/orders/{order!.Id}/cancel", null);
-        cancel.EnsureSuccessStatusCode();
-        Assert.Equal(10, (await GetProduct(product.Id)).StockQuantity);
+        Assert.Equal(3, all!.Count);
     }
 
     [Fact]
-    public async Task CreateOrder_InsufficientStock_Returns409()
+    public async Task CreateCategory_ThenGetById_Returns201AndCategory()
     {
-        var product = await CreateProduct("SP001", stock: 1);
+        var created = await _client.PostAsJsonAsync("/api/categories", new { name = "Đồ uống", description = "Nước giải khát" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var category = (await created.Content.ReadFromJsonAsync<CategoryDto>(Json))!;
 
-        var response = await _client.PostAsJsonAsync("/api/orders",
-            new CreateOrderRequest("Khách A", [new OrderLineRequest(product.Id, 2)]));
+        var fetched = await _client.GetFromJsonAsync<CategoryDto>($"/api/categories/{category.Id}", Json);
+        Assert.Equal("Đồ uống", fetched!.Name);
+    }
+
+    [Fact]
+    public async Task CreateCategory_BlankName_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync("/api/categories", new { name = "   " });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateThenDeleteCategory_Returns204()
+    {
+        var created = await _client.PostAsJsonAsync("/api/categories", new CreateCategoryDto("Tạm", null));
+        var category = (await created.Content.ReadFromJsonAsync<CategoryDto>(Json))!;
+
+        var updated = await _client.PutAsJsonAsync($"/api/categories/{category.Id}", new UpdateCategoryDto("Đồ uống", "Nước"));
+        Assert.Equal(HttpStatusCode.NoContent, updated.StatusCode);
+        Assert.Equal("Đồ uống", (await _client.GetFromJsonAsync<CategoryDto>($"/api/categories/{category.Id}", Json))!.Name);
+
+        var deleted = await _client.DeleteAsync($"/api/categories/{category.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/categories/{category.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteCategory_WithProducts_Returns409()
+    {
+        await CreateProduct("SP001", stock: 1);
+
+        var response = await _client.DeleteAsync("/api/categories/1");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
-    private async Task<Product> CreateProduct(string sku, int stock)
+    [Fact]
+    public async Task GetCategory_Missing_Returns404()
     {
-        var response = await _client.PostAsJsonAsync("/api/products",
-            new CreateProductRequest(sku, $"Sản phẩm {sku}", 1000, stock, 1));
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<Product>(Json))!;
+        var response = await _client.GetAsync("/api/categories/999");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    private async Task<Product> GetProduct(int id) =>
-        (await _client.GetFromJsonAsync<Product>($"/api/products/{id}", Json))!;
+    private async Task<ProductDto> CreateProduct(string sku, int stock)
+    {
+        var response = await _client.PostAsJsonAsync("/api/products",
+            new CreateProductDto(sku, $"Sản phẩm {sku}", 0, 1000, stock, 1));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ProductDto>(Json))!;
+    }
+
+    private async Task<ProductDto> GetProduct(int id) =>
+        (await _client.GetFromJsonAsync<ProductDto>($"/api/products/{id}", Json))!;
 }

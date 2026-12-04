@@ -1,0 +1,47 @@
+@page "/assistant"
+@inject IApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Trợ lý AI</PageTitle>
+<h1 class="page-title">Trợ lý AI bán hàng</h1>
+
+<div class="row g-3">
+    <div class="col-lg-3">
+        <div class="card-panel">
+            <a class="btn btn-outline-primary w-100 mb-2" href="assistant">+ Hội thoại mới</a>
+            @foreach (var c in _conversations)
+            {
+                <a class="d-block text-truncate small py-1 @(c.Id == ConversationId ? "fw-semibold" : "")" href="assistant?c=@c.Id" title="@c.Title">@c.Title</a>
+            }
+        </div>
+    </div>
+    <div class="col-lg-9">
+        <ChatBox ConversationId="ConversationId" ConversationStarted="OnStarted" />
+    </div>
+</div>
+
+@code {
+    // Query string (not a route segment) so switching conversation re-uses this component
+    // instead of re-creating it, which would cancel a running stream.
+    [SupplyParameterFromQuery(Name = "c")] public int? ConversationId { get; set; }
+
+    private List<ChatConversationDto> _conversations = new();
+
+    protected override Task OnInitializedAsync() => LoadConversationsAsync();
+
+    private async Task LoadConversationsAsync()
+    {
+        try { _conversations = await Api.GetAsync<List<ChatConversationDto>>("api/chat"); }
+        catch (ApiException) { /* the sidebar is optional */ }
+    }
+
+    // Put the new id in the URL so a refresh (F5) reopens the same conversation with its history.
+    private async Task OnStarted(int id)
+    {
+        // Set it first: the re-render triggered by this callback must already pass the new id to ChatBox,
+        // otherwise ChatBox would see "no conversation" and clear the messages on screen.
+        ConversationId = id;
+        Nav.NavigateTo($"assistant?c={id}", replace: true);
+        await LoadConversationsAsync();
+    }
+}

@@ -1,0 +1,37 @@
+@implements IDisposable
+@inject TokenStore Tokens
+
+@* Items are hidden for roles that cannot use them (FR-04); the API still enforces every permission. *@
+<nav class="app-nav">
+    @foreach (var item in Items.Where(i => i.Roles.Length == 0 || i.Roles.Any(Tokens.IsInRole)))
+    {
+        <NavLink class="nav-item-link" href="@item.Href" Match="@(item.Href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+            <span class="nav-icon">@item.Icon</span> @item.Text
+        </NavLink>
+    }
+</nav>
+
+@code {
+    private const string Admin = "Admin", Warehouse = "WarehouseManager", Sales = "SalesStaff";
+
+    private record Item(string Href, string Icon, string Text, string[] Roles);
+
+    private static readonly Item[] Items =
+    [
+        new("", "🏠", "Tổng quan", []),
+        new("products", "📦", "Sản phẩm", []),
+        new("categories", "🗂️", "Danh mục", []),
+        new("suppliers", "🏭", "Nhà cung cấp", [Admin, Warehouse]),
+        new("customers", "👥", "Khách hàng", [Admin, Sales]),
+        new("purchases", "📥", "Nhập hàng", [Admin, Warehouse]),
+        new("sales", "🧾", "Bán hàng", [Admin, Sales]),
+        new("reports", "📊", "Báo cáo", []),
+        new("assistant", "🤖", "Trợ lý AI", []),
+    ];
+
+    protected override void OnInitialized() => Tokens.Changed += Refresh;
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Tokens.Changed -= Refresh;
+}

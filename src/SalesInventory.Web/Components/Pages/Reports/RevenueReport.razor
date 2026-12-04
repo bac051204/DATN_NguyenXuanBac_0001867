@@ -1,0 +1,109 @@
+@page "/reports/revenue"
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject TokenStore Tokens
+@inject IJSRuntime JS
+
+<PageTitle>Doanh thu theo tháng</PageTitle>
+<h1 class="page-title">Doanh thu theo tháng</h1>
+
+@if (!Tokens.IsInRole("Admin"))
+{
+    <div class="alert alert-info">Báo cáo doanh thu chỉ dành cho Admin.</div>
+}
+else
+{
+    <div class="card-panel mb-3 d-flex flex-wrap gap-2 align-items-end">
+        <div>
+            <label class="form-label small mb-1">Từ ngày</label>
+            <input type="date" class="form-control" @bind="_from" />
+        </div>
+        <div>
+            <label class="form-label small mb-1">Đến ngày</label>
+            <input type="date" class="form-control" @bind="_to" />
+        </div>
+        <button class="btn btn-primary" @onclick="LoadAsync" disabled="@_loading">Xem báo cáo</button>
+        <button class="btn btn-outline-success" @onclick="ExportExcelAsync" disabled="@_exporting">
+            @if (_exporting) { <span class="spinner-border spinner-border-sm me-1"></span> }
+            Xuất Excel (theo ngày)
+        </button>
+    </div>
+
+    @if (_loading)
+    {
+        <Spinner />
+    }
+    else if (_rows is null || _rows.Count == 0)
+    {
+        <div class="card-panel text-muted">Không có doanh thu trong khoảng thời gian này.</div>
+    }
+    else
+    {
+        <div class="card-panel mb-3">
+            @* Re-created on every load (key) so the chart always shows the current data. *@
+            <ApexChart @key="_chartKey" TItem="RevenueByPeriodDto" Title="Doanh thu theo tháng" Height="350" Options="_options">
+                <ApexPointSeries TItem="RevenueByPeriodDto" Items="_rows" Name="Doanh thu" SeriesType="SeriesType.Line"
+                                 XValue="r => r.Period" YValue="r => r.Revenue" />
+            </ApexChart>
+        </div>
+
+        <div class="card-panel">
+            <table class="table table-sm mb-0">
+                <thead><tr><th>Tháng</th><th class="text-end">Số đơn</th><th class="text-money">Doanh thu</th></tr></thead>
+                <tbody>
+                    @foreach (var r in _rows)
+                    {
+                        <tr><td>@r.Period</td><td class="text-end">@r.OrderCount</td><td class="text-money">@Formatting.Money(r.Revenue)</td></tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr class="fw-semibold"><td>Tổng cộng</td><td class="text-end">@_rows.Sum(r => r.OrderCount)</td><td class="text-money">@Formatting.Money(_rows.Sum(r => r.Revenue))</td></tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private List<RevenueByPeriodDto>? _rows;
+    private bool _loading;
+    private bool _exporting;
+    private Guid _chartKey = Guid.NewGuid();
+    private DateOnly _to = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+    private DateOnly _from = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-11);
+
+    private readonly ApexChartOptions<RevenueByPeriodDto> _options = new()
+    {
+        Yaxis = [new YAxis { Labels = new YAxisLabels { Formatter = "function (v) { return v.toLocaleString('vi-VN') + ' ₫'; }" } }],
+        Stroke = new Stroke { Curve = Curve.Smooth }
+    };
+
+    protected override Task OnInitializedAsync() => Tokens.IsInRole("Admin") ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _rows = await Api.GetAsync<List<RevenueByPeriodDto>>($"api/reports/revenue?from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}");
+            _chartKey = Guid.NewGuid();
+        }
+        catch (ApiException ex) { Toasts.ShowError(string.Join(" ", ex.AllMessages)); }
+        finally { _loading = false; }
+    }
+
+    private async Task ExportExcelAsync()
+    {
+        _exporting = true;
+        try
+        {
+            var bytes = await Api.GetBytesAsync($"api/reports/revenue/excel?from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}");
+            using var stream = new MemoryStream(bytes);
+            using var reference = new DotNetStreamReference(stream);
+            // JS interop is required here: only the browser can save a file to disk.
+            await JS.InvokeVoidAsync("downloadFileFromStream", "revenue-report.xlsx", reference);
+        }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+        finally { _exporting = false; }
+    }
+}

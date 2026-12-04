@@ -1,0 +1,75 @@
+@page "/login"
+@layout SalesInventory.Web.Components.Layout.EmptyLayout
+@using System.ComponentModel.DataAnnotations
+@inject AuthService Auth
+@inject TokenStore Tokens
+@inject NavigationManager Nav
+
+<PageTitle>Đăng nhập</PageTitle>
+
+<div class="login-card">
+    <h4 class="mb-1">Đăng nhập</h4>
+    <p class="text-muted mb-4">Hệ thống Quản lý Bán hàng &amp; Kho</p>
+
+    <EditForm Model="_model" OnValidSubmit="SubmitAsync" FormName="login">
+        <DataAnnotationsValidator />
+
+        <div class="mb-3">
+            <label class="form-label" for="email">Tên đăng nhập (email)</label>
+            <InputText id="email" class="form-control" @bind-Value="_model.Email" autocomplete="username" />
+            <ValidationMessage For="() => _model.Email" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">Mật khẩu</label>
+            <InputText id="password" type="password" class="form-control" @bind-Value="_model.Password" autocomplete="current-password" />
+            <ValidationMessage For="() => _model.Password" />
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger py-2">@_error</div>
+        }
+
+        <button type="submit" class="btn btn-primary w-100" disabled="@_busy">
+            @if (_busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+            Đăng nhập
+        </button>
+    </EditForm>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private readonly LoginModel _model = new();
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tokens.InitializeAsync();
+        if (Tokens.IsAuthenticated) Nav.NavigateTo(SafeReturnUrl);
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        _error = await Auth.LoginAsync(_model.Email, _model.Password);
+        _busy = false;
+        if (_error is null) Nav.NavigateTo(SafeReturnUrl);
+    }
+
+    // Only local paths, never an absolute URL (prevents open redirects).
+    private string SafeReturnUrl =>
+        string.IsNullOrEmpty(ReturnUrl) || ReturnUrl.Contains("://") || ReturnUrl.StartsWith("//") || ReturnUrl.StartsWith("login")
+            ? "products" : ReturnUrl;
+
+    private class LoginModel
+    {
+        [Required(ErrorMessage = "Vui lòng nhập email."), EmailAddress(ErrorMessage = "Email không hợp lệ.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Vui lòng nhập mật khẩu.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

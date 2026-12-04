@@ -1,46 +1,114 @@
+# Sample requests for the API (Visual Studio / VS Code REST Client).
+# 1) Run the API: dotnet run --project src\SalesInventory.API --launch-profile http
+# 2) Send "login" first with the SeedAdmin account from user-secrets; later requests reuse its token.
+# Never commit real passwords: type them here only locally.
 @host = http://localhost:5256
+@email = <email admin>
+@password = <mật khẩu admin>
 
-# CategoryId 1 = Văn phòng phẩm, 2 = Đồ gia dụng, 3 = Thực phẩm (dữ liệu seed)
+GET {{host}}/api/health
+
+###
+
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+###
+
+@token = {{login.response.body.$.token}}
+
+### Categories (seed: 1 = Văn phòng phẩm, 2 = Đồ gia dụng, 3 = Thực phẩm)
+
+GET {{host}}/api/categories
+Authorization: Bearer {{token}}
+
+### Products: search, create (Admin), stock adjustment (Admin)
+
+GET {{host}}/api/products?page=1&pageSize=10
+Authorization: Bearer {{token}}
+
+###
+
 POST {{host}}/api/products
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "sku": "SP001", "name": "Bút bi", "price": 5000, "stockQuantity": 100, "categoryId": 1 }
-
-###
-
-GET {{host}}/api/products
-
-###
-
-GET {{host}}/api/products/1
-
-###
-
-PUT {{host}}/api/products/1
-Content-Type: application/json
-
-{ "sku": "SP001", "name": "Bút bi xanh", "price": 6000, "stockQuantity": 120, "categoryId": 1 }
-
-###
-
-DELETE {{host}}/api/products/1
+{ "sku": "SP100", "name": "Bút bi xanh", "purchasePrice": 4000, "salePrice": 6000, "stockQuantity": 50, "categoryId": 1, "unit": "Cái", "reorderLevel": 10 }
 
 ###
 
 POST {{host}}/api/products/1/stock
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "delta": 20 }
+{ "delta": -2, "reason": "Hàng hỏng khi kiểm kê" }
 
 ###
 
-POST {{host}}/api/orders
+GET {{host}}/api/products/low-stock
+Authorization: Bearer {{token}}
+
+### Purchase orders: create Draft -> approve (adds stock) -> cancel (Admin reverses stock)
+
+GET {{host}}/api/suppliers
+Authorization: Bearer {{token}}
+
+###
+
+POST {{host}}/api/purchase-orders
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "customerName": "Nguyễn Văn A", "items": [ { "productId": 1, "quantity": 3 } ] }
+{ "supplierId": 1, "note": "Nhập hàng đầu tháng", "items": [ { "productId": 1, "quantity": 20, "unitCost": 4500 } ] }
 
 ###
 
-POST {{host}}/api/orders/1/cancel
+POST {{host}}/api/purchase-orders/1/approve
+Authorization: Bearer {{token}}
 
 ###
+
+POST {{host}}/api/purchase-orders/1/cancel
+Authorization: Bearer {{token}}
+
+### Sales orders: 201 with low-stock warnings, 409 with every short line
+
+POST {{host}}/api/sales-orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": null, "discountAmount": 0, "note": null, "items": [ { "productId": 1, "quantity": 3 } ] }
+
+###
+
+GET {{host}}/api/sales-orders?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+POST {{host}}/api/sales-orders/1/cancel
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "reason": "Khách đổi ý, trả hàng" }
+
+### Reports (Admin)
+
+GET {{host}}/api/dashboard/summary
+Authorization: Bearer {{token}}
+
+###
+
+GET {{host}}/api/reports/revenue/daily?from=2026-11-01&to=2026-11-30
+Authorization: Bearer {{token}}
+
+### AI assistant (needs Anthropic:ApiKey in user-secrets)
+
+POST {{host}}/api/assistant/ask
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "question": "Bút bi còn bao nhiêu cái trong kho?" }

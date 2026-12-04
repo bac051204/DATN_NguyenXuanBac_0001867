@@ -1,0 +1,110 @@
+@page "/purchases"
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject TokenStore Tokens
+
+<PageTitle>Nhập hàng</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="page-title mb-0">Phiếu nhập</h1>
+    <a class="btn btn-primary" href="purchases/create">+ Lập phiếu nhập</a>
+</div>
+
+<div class="card-panel">
+    @if (_orders is null)
+    {
+        <Spinner />
+    }
+    else if (_orders.Count == 0)
+    {
+        <p class="text-muted mb-0">Chưa có phiếu nhập.</p>
+    }
+    else
+    {
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Mã phiếu</th><th>Ngày</th><th>Nhà cung cấp</th><th class="text-end">Số dòng</th><th class="text-money">Tổng tiền</th><th>Trạng thái</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var o in _orders)
+                {
+                    <tr>
+                        <td>@o.Code</td>
+                        <td>@o.OrderDate.ToString("dd/MM/yyyy")</td>
+                        <td>@o.SupplierName</td>
+                        <td class="text-end">@o.Items.Count</td>
+                        <td class="text-money">@Formatting.Money(o.TotalAmount)</td>
+                        <td><span class="badge @BadgeFor(o.Status)">@Formatting.Status(o.Status)</span></td>
+                        <td class="text-end text-nowrap">
+                            @if (o.Status == "Draft")
+                            {
+                                <button class="btn btn-sm btn-success" disabled="@_busy" @onclick='() => Ask(o, "approve")'>Duyệt</button>
+                            }
+                            @if (o.Status == "Draft" || (o.Status == "Approved" && Tokens.IsInRole("Admin")))
+                            {
+                                <button class="btn btn-sm btn-outline-danger ms-1" disabled="@_busy" @onclick='() => Ask(o, "cancel")'>Huỷ phiếu</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+<ConfirmDialog @ref="_confirm" Title="@_confirmTitle" Message="@_confirmMessage" ConfirmText="Xác nhận"
+               ConfirmCss="@(_action == "approve" ? "btn-success" : "btn-danger")" OnConfirm="RunAsync" />
+
+@code {
+    private List<PurchaseOrderDto>? _orders;
+    private bool _busy;
+    private ConfirmDialog _confirm = default!;
+    private PurchaseOrderDto? _target;
+    private string _action = "";
+    private string _confirmTitle = "";
+    private string _confirmMessage = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try { _orders = await Api.GetAsync<List<PurchaseOrderDto>>("api/purchase-orders"); }
+        catch (ApiException ex) { _orders ??= []; Toasts.ShowError(ex.Message); }
+    }
+
+    private void Ask(PurchaseOrderDto order, string action)
+    {
+        (_target, _action) = (order, action);
+        (_confirmTitle, _confirmMessage) = action == "approve"
+            ? ("Duyệt phiếu nhập", $"Duyệt phiếu {order.Code}? Tồn kho của {order.Items.Count} sản phẩm sẽ được cộng.")
+            : ("Huỷ phiếu nhập", order.Status == "Approved"
+                ? $"Huỷ phiếu đã duyệt {order.Code}? Tồn kho sẽ bị trừ lại tương ứng."
+                : $"Huỷ phiếu nháp {order.Code}?");
+        _confirm.Show();
+    }
+
+    private async Task RunAsync()
+    {
+        if (_target is null) return;
+        _busy = true;
+        try
+        {
+            await Api.PostAsync<PurchaseOrderDto>($"api/purchase-orders/{_target.Id}/{_action}", null);
+            Toasts.ShowSuccess(_action == "approve" ? $"Đã duyệt {_target.Code}, tồn kho đã được cộng." : $"Đã huỷ {_target.Code}.");
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Toasts.ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string BadgeFor(string status) => status switch
+    {
+        "Approved" => "bg-success",
+        "Cancelled" => "bg-secondary",
+        _ => "bg-warning text-dark"
+    };
+}

@@ -1,0 +1,102 @@
+@inject IApiClient Api
+
+<EditForm Model="Model" OnValidSubmit="OnValidSubmit" FormName="product-form">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="text-danger" />
+
+    @if (ServerErrors.Count > 0)
+    {
+        <div class="alert alert-danger">
+            @foreach (var e in ServerErrors) { <div>@e</div> }
+        </div>
+    }
+
+    <div class="row g-3">
+        <div class="col-md-4">
+            <label class="form-label">Mã SKU</label>
+            <InputText class="form-control" @bind-Value="Model.Sku" disabled="@IsEdit" />
+            <ValidationMessage For="() => Model.Sku" />
+            @if (IsEdit) { <div class="form-text">SKU không sửa được sau khi tạo.</div> }
+        </div>
+        <div class="col-md-8">
+            <label class="form-label">Tên sản phẩm</label>
+            <InputText class="form-control" @bind-Value="Model.Name" />
+            <ValidationMessage For="() => Model.Name" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Danh mục</label>
+            <InputSelect class="form-select" @bind-Value="Model.CategoryId">
+                <option value="0">-- Chọn danh mục --</option>
+                @foreach (var c in _categories) { <option value="@c.Id">@c.Name</option> }
+            </InputSelect>
+            <ValidationMessage For="() => Model.CategoryId" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Giá nhập (₫)</label>
+            <InputNumber class="form-control" @bind-Value="Model.PurchasePrice" />
+            <ValidationMessage For="() => Model.PurchasePrice" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Giá bán (₫)</label>
+            <InputNumber class="form-control" @bind-Value="Model.SalePrice" />
+            <ValidationMessage For="() => Model.SalePrice" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Đơn vị tính</label>
+            <InputText class="form-control" @bind-Value="Model.Unit" />
+            <ValidationMessage For="() => Model.Unit" />
+        </div>
+        @if (!IsEdit)
+        {
+            <div class="col-md-3">
+                <label class="form-label">Tồn đầu kỳ</label>
+                <InputNumber class="form-control" @bind-Value="Model.StockQuantity" />
+                <ValidationMessage For="() => Model.StockQuantity" />
+            </div>
+        }
+        <div class="col-md-3">
+            <label class="form-label">Ngưỡng tồn tối thiểu</label>
+            <InputNumber class="form-control" @bind-Value="Model.ReorderLevel" />
+            <ValidationMessage For="() => Model.ReorderLevel" />
+        </div>
+        @if (IsEdit)
+        {
+            <div class="col-md-3 d-flex align-items-end">
+                <div class="form-check">
+                    <InputCheckbox class="form-check-input" id="active" @bind-Value="Model.IsActive" />
+                    <label class="form-check-label" for="active">Đang kinh doanh</label>
+                </div>
+            </div>
+        }
+        <div class="col-12">
+            <label class="form-label">Mô tả</label>
+            <InputTextArea class="form-control" rows="3" @bind-Value="Model.Description" />
+            <ValidationMessage For="() => Model.Description" />
+        </div>
+    </div>
+
+    <div class="mt-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary" disabled="@Busy">
+            @if (Busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+            Lưu
+        </button>
+        <a class="btn btn-outline-secondary" href="products">Huỷ</a>
+    </div>
+</EditForm>
+
+@code {
+    [Parameter, EditorRequired] public ProductFormModel Model { get; set; } = default!;
+    [Parameter] public EventCallback OnValidSubmit { get; set; }
+    [Parameter] public bool IsEdit { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    /// <summary>Validation messages returned by the API (400) or conflicts (409).</summary>
+    [Parameter] public IReadOnlyList<string> ServerErrors { get; set; } = [];
+
+    private List<CategoryDto> _categories = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _categories = await Api.GetAsync<List<CategoryDto>>("api/categories"); }
+        catch (ApiException) { /* the select stays empty; saving will report the problem */ }
+    }
+}

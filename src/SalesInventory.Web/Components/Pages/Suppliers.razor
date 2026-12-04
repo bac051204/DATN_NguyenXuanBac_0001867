@@ -1,0 +1,42 @@
+@page "/suppliers"
+@inject IApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>Nhà cung cấp</PageTitle>
+<h1 class="page-title">Nhà cung cấp</h1>
+
+<div class="card-panel">
+    @if (_items is null)
+    {
+        <Spinner />
+    }
+    else if (_items.Count == 0)
+    {
+        <p class="text-muted mb-0">Chưa có nhà cung cấp.</p>
+    }
+    else
+    {
+        <table class="table table-hover mb-0">
+            <thead><tr><th>Mã</th><th>Tên</th><th>Người liên hệ</th><th>Điện thoại</th><th>Email</th><th>Trạng thái</th></tr></thead>
+            <tbody>
+                @foreach (var s in _items)
+                {
+                    <tr>
+                        <td>@s.Code</td><td>@s.Name</td><td>@s.ContactPerson</td><td>@s.Phone</td><td>@s.Email</td>
+                        <td>@(s.IsActive ? "Đang hợp tác" : "Ngừng hợp tác")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private List<SupplierDto>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _items = await Api.GetAsync<List<SupplierDto>>("api/suppliers"); }
+        catch (ApiException ex) { _items = []; Toasts.ShowError(ex.Message); }
+    }
+}

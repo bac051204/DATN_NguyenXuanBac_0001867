@@ -1,0 +1,50 @@
+@implements IDisposable
+@inject TokenStore Tokens
+@inject NavigationManager Nav
+
+@* Loads the stored token once, then renders the page only for logged-in users.
+   Anyone without a valid token is sent to /login (the login page itself is always allowed). *@
+@if (!_ready)
+{
+    <Spinner Text="Đang tải…" />
+}
+else if (Tokens.IsAuthenticated || IsLoginPage)
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool _ready;
+
+    private bool IsLoginPage => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("login", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tokens.InitializeAsync();
+        Tokens.Changed += OnTokenChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        _ready = true;
+        RedirectIfNeeded();
+    }
+
+    private void OnTokenChanged() => InvokeAsync(() => { RedirectIfNeeded(); StateHasChanged(); });
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => RedirectIfNeeded();
+
+    private void RedirectIfNeeded()
+    {
+        if (!Tokens.IsAuthenticated && !IsLoginPage)
+        {
+            var returnUrl = Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri));
+            Nav.NavigateTo($"login?returnUrl={returnUrl}");
+        }
+    }
+
+    public void Dispose()
+    {
+        Tokens.Changed -= OnTokenChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

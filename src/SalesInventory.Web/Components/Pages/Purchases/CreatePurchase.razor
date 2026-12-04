@@ -1,0 +1,131 @@
+@page "/purchases/create"
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Lập phiếu nhập</PageTitle>
+<h1 class="page-title">Lập phiếu nhập</h1>
+
+<div class="card-panel mb-3">
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label">Nhà cung cấp</label>
+            <select class="form-select" @bind="_supplierId">
+                <option value="0">-- Chọn nhà cung cấp --</option>
+                @foreach (var s in _suppliers.Where(s => s.IsActive)) { <option value="@s.Id">@s.Code - @s.Name</option> }
+            </select>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Ghi chú</label>
+            <input class="form-control" maxlength="500" @bind="_note" />
+        </div>
+    </div>
+</div>
+
+<div class="card-panel mb-3">
+    <h6 class="mb-3">Thêm dòng</h6>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label class="form-label">Sản phẩm</label>
+            <select class="form-select" @bind="_lineProductId">
+                <option value="0">-- Chọn sản phẩm --</option>
+                @foreach (var p in _products) { <option value="@p.Id">@p.Sku - @p.Name</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Số lượng</label>
+            <input type="number" min="1" class="form-control" @bind="_lineQuantity" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Giá nhập (₫)</label>
+            <input type="number" min="0" class="form-control" @bind="_lineUnitCost" />
+        </div>
+        <div class="col-md-2">
+            <button type="button" class="btn btn-outline-primary w-100" @onclick="AddLine">Thêm vào phiếu</button>
+        </div>
+    </div>
+    @if (_lineError is not null) { <div class="validation-message mt-2">@_lineError</div> }
+</div>
+
+<div class="card-panel">
+    <PurchaseItemsTable Items="_items" OnRemove="RemoveLine" />
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary" disabled="@(_items.Count == 0 || _supplierId == 0 || _saving)" @onclick="SaveAsync">
+            @if (_saving) { <span class="spinner-border spinner-border-sm me-1"></span> }
+            Lưu phiếu nhập
+        </button>
+        <a class="btn btn-outline-secondary" href="purchases">Huỷ</a>
+    </div>
+    <p class="text-muted small mt-2 mb-0">Phiếu được lưu ở trạng thái <strong>Nháp</strong>; tồn kho chỉ tăng khi phiếu được duyệt.</p>
+</div>
+
+@code {
+    private List<SupplierDto> _suppliers = new();
+    private List<ProductDto> _products = new();
+    private readonly List<PurchaseItemVm> _items = new();
+
+    private int _supplierId;
+    private string? _note;
+    private int _lineProductId;
+    private int _lineQuantity = 1;
+    private decimal _lineUnitCost;
+    private string? _lineError;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _suppliers = await Api.GetAsync<List<SupplierDto>>("api/suppliers");
+            _products = (await Api.GetAsync<PagedResult<ProductDto>>("api/products?activeOnly=true&pageSize=100")).Items;
+        }
+        catch (ApiException ex)
+        {
+            Toasts.ShowError(ex.Message);
+        }
+    }
+
+    private void AddLine()
+    {
+        _lineError = null;
+        var product = _products.FirstOrDefault(p => p.Id == _lineProductId);
+        if (product is null) { _lineError = "Vui lòng chọn sản phẩm."; return; }
+        if (_lineQuantity <= 0) { _lineError = "Số lượng phải lớn hơn 0."; return; }
+        if (_lineUnitCost < 0) { _lineError = "Giá nhập không được âm."; return; }
+
+        // Same product again: add to the existing line (the API also merges duplicates).
+        var existing = _items.FirstOrDefault(i => i.ProductId == product.Id);
+        if (existing is not null)
+        {
+            existing.Quantity += _lineQuantity;
+            existing.UnitCost = _lineUnitCost;
+        }
+        else
+        {
+            _items.Add(new PurchaseItemVm { ProductId = product.Id, Sku = product.Sku, ProductName = product.Name, Quantity = _lineQuantity, UnitCost = _lineUnitCost });
+        }
+        (_lineProductId, _lineQuantity, _lineUnitCost) = (0, 1, 0);
+    }
+
+    private void RemoveLine(PurchaseItemVm item) => _items.Remove(item);
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<PurchaseOrderDto>("api/purchase-orders", new CreatePurchaseOrderRequest(
+                _supplierId, null, _note, _items.Select(i => new CreatePurchaseOrderItemRequest(i.ProductId, i.Quantity, i.UnitCost)).ToList()));
+            Toasts.ShowSuccess($"Đã lưu phiếu nhập {created.Code} (Nháp).");
+            Nav.NavigateTo("purchases");
+        }
+        catch (ApiException ex)
+        {
+            Toasts.ShowError(string.Join(" ", ex.AllMessages));
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

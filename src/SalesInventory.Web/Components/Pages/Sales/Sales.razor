@@ -1,0 +1,64 @@
+@page "/sales"
+@inject IApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>Bán hàng</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="page-title mb-0">Đơn bán</h1>
+    <a class="btn btn-primary" href="pos">+ Mở quầy bán hàng</a>
+</div>
+
+<div class="card-panel">
+    @if (_page is null)
+    {
+        <Spinner />
+    }
+    else if (_page.Items.Count == 0)
+    {
+        <p class="text-muted mb-0">Chưa có đơn bán.</p>
+    }
+    else
+    {
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Mã đơn</th><th>Thời gian</th><th>Khách hàng</th><th class="text-end">Số dòng</th><th class="text-money">Tổng tiền</th><th>Trạng thái</th></tr></thead>
+            <tbody>
+                @foreach (var o in _page.Items)
+                {
+                    <tr>
+                        <td>@o.Code</td>
+                        <td>@Formatting.DateTimeText(o.OrderDate)</td>
+                        <td>@o.CustomerName</td>
+                        <td class="text-end">@o.Items.Count</td>
+                        <td class="text-money">@Formatting.Money(o.TotalAmount)</td>
+                        <td>@Formatting.Status(o.Status)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="d-flex justify-content-end align-items-center gap-2">
+            <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNumber <= 1)" @onclick="() => GoTo(_pageNumber - 1)">Trước</button>
+            <span>Trang @_pageNumber / @Math.Max(1, _page.TotalPages)</span>
+            <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNumber >= _page.TotalPages)" @onclick="() => GoTo(_pageNumber + 1)">Sau</button>
+        </div>
+    }
+</div>
+
+@code {
+    private PagedResult<SalesOrderDto>? _page;
+    private int _pageNumber = 1;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try { _page = await Api.GetAsync<PagedResult<SalesOrderDto>>($"api/sales-orders?page={_pageNumber}&pageSize=20"); }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+    }
+
+    private Task GoTo(int page)
+    {
+        _pageNumber = page;
+        return LoadAsync();
+    }
+}

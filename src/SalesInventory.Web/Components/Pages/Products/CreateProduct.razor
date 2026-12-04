@@ -1,0 +1,39 @@
+@page "/products/new"
+@inject IApiClient Api
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Thêm sản phẩm</PageTitle>
+<h1 class="page-title">Thêm sản phẩm</h1>
+
+<div class="card-panel">
+    <ProductForm Model="_model" OnValidSubmit="SaveAsync" Busy="_busy" ServerErrors="_errors" />
+</div>
+
+@code {
+    private readonly ProductFormModel _model = new();
+    private List<string> _errors = new();
+    private bool _busy;
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _errors = new();
+        try
+        {
+            await Api.PostAsync<ProductDto>("api/products", new CreateProductRequest(
+                _model.Sku.Trim(), _model.Name.Trim(), _model.PurchasePrice, _model.SalePrice, _model.StockQuantity,
+                _model.CategoryId, _model.Description, _model.Unit.Trim(), _model.ReorderLevel));
+            Toasts.ShowSuccess("Đã lưu sản phẩm");
+            Nav.NavigateTo("products");
+        }
+        catch (ApiException ex)
+        {
+            _errors = ProductErrors.From(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

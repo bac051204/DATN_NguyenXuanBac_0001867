@@ -1,0 +1,127 @@
+@implements IDisposable
+@inject IApiClient Api
+@inject ToastService Toasts
+
+@* Chat with the sales assistant. The browser only talks to OUR API (/api/chat/stream);
+   the Claude API key never reaches the client. Answers appear piece by piece as they stream. *@
+<div class="card-panel chat-box">
+    <div class="chat-messages" @ref="_list">
+        @if (_messages.Count == 0)
+        {
+            <p class="text-muted">Hỏi về tồn kho, giá bán, trạng thái đơn hoặc chính sách bảo hành, đổi trả. Ví dụ: "Còn bao nhiêu DEMO-001?"</p>
+        }
+        @foreach (var m in _messages)
+        {
+            <div class="chat-msg @m.Role">
+                @m.Content
+                @if (m.Sources.Count > 0)
+                {
+                    <div class="small text-muted mt-1">Nguồn: @string.Join(", ", m.Sources)</div>
+                }
+            </div>
+        }
+        @if (_streaming)
+        {
+            <div class="small text-muted"><span class="spinner-grow spinner-grow-sm me-1"></span>đang trả lời…</div>
+        }
+    </div>
+
+    <form class="d-flex gap-2 mt-2" @onsubmit="SendAsync" @onsubmit:preventDefault>
+        <input class="form-control" placeholder="Nhập câu hỏi…" maxlength="2000" @bind="_input" @bind:event="oninput" disabled="@_streaming" />
+        <button type="submit" class="btn btn-primary" disabled="@(_streaming || string.IsNullOrWhiteSpace(_input))">Gửi</button>
+    </form>
+</div>
+
+@code {
+    /// <summary>Existing conversation to reopen; null starts a new one.</summary>
+    [Parameter] public int? ConversationId { get; set; }
+    /// <summary>Raised when the server assigns the id of a new conversation.</summary>
+    [Parameter] public EventCallback<int> ConversationStarted { get; set; }
+
+    private sealed class Line(string role, string content)
+    {
+        public string Role { get; } = role;
+        public string Content { get; set; } = content;
+        public List<string> Sources { get; } = new();
+    }
+
+    private readonly List<Line> _messages = new();
+    private ElementReference _list;
+    private string? _input;
+    private bool _streaming;
+    private int? _loadedFor;
+    private CancellationTokenSource? _cts;
+
+    // Reload history whenever a different conversation is opened (so F5 keeps the chat).
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ConversationId == _loadedFor) return;
+        _loadedFor = ConversationId;
+        _messages.Clear();
+        if (ConversationId is not { } id) return;
+        try
+        {
+            foreach (var m in await Api.GetAsync<List<ChatMessageDto>>($"api/chat/{id}"))
+                _messages.Add(new Line(m.Role, m.Content));
+        }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
+    }
+
+    private async Task SendAsync()
+    {
+        var text = _input?.Trim();
+        if (string.IsNullOrEmpty(text) || _streaming) return;
+        _input = null;
+        _messages.Add(new Line("user", text));
+        var answer = new Line("assistant", "");
+        _messages.Add(answer);
+        _streaming = true;
+        _cts = new CancellationTokenSource();
+        int? newConversationId = null;
+
+        try
+        {
+            await foreach (var (name, data) in Api.StreamEventsAsync("api/chat/stream", new { conversationId = ConversationId, message = text }, _cts.Token))
+            {
+                switch (name)
+                {
+                    case "start":
+                        var id = data.GetProperty("conversationId").GetInt32();
+                        if (ConversationId != id)
+                        {
+                            // Tell the page only after the stream ends: changing the URL now would
+                            // re-create this component and cancel the stream mid-answer.
+                            ConversationId = _loadedFor = newConversationId = id;
+                        }
+                        break;
+                    case "delta":
+                        answer.Content += data.GetProperty("text").GetString();
+                        StateHasChanged(); // show each piece as soon as it arrives
+                        break;
+                    case "done":
+                        foreach (var s in data.GetProperty("sources").EnumerateArray())
+                            answer.Sources.Add(s.GetProperty("sourceTitle").GetString()!);
+                        break;
+                    case "error":
+                        answer.Content += (answer.Content.Length > 0 ? "\n\n" : "") + data.GetProperty("message").GetString();
+                        break;
+                }
+            }
+        }
+        catch (ApiException ex)
+        {
+            // 400 (too long), 429 (rate limit), 503 (assistant not configured)... friendly text only.
+            _messages.Remove(answer);
+            Toasts.ShowError(ex.Message);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            _streaming = false;
+        }
+        if (newConversationId is { } created)
+            await ConversationStarted.InvokeAsync(created);
+    }
+
+    public void Dispose() => _cts?.Cancel();
+}

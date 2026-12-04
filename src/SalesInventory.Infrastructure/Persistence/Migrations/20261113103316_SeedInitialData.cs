@@ -10,9 +10,8 @@ namespace SalesInventory.Infrastructure.Persistence.Migrations
     /// by InitialCreate. Explicit Ids; the tables were empty when this was written.
     /// </summary>
     /// <remarks>
-    /// TODO: seeded StockQuantity has no matching StockMovement row yet. When the
-    /// StockMovements table is added, its migration must generate an opening-balance
-    /// ("Tồn đầu kỳ") row per product (docs/database-design.md section 4.3).
+    /// The seeded StockQuantity gets its opening-balance ("Tồn đầu kỳ") StockMovement row
+    /// in migration AddStockMovement (docs/database-design.md section 4.3).
     /// </remarks>
     public partial class SeedInitialData : Migration
     {
